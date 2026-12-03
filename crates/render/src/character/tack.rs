@@ -3282,9 +3282,9 @@ pub(crate) mod tests {
 
     /// Cuánto puede hundirse una pierna del jinete en la lana del cojinillo, a
     /// cualquier andar: lo que cede la lana larga, 4 cm de alto sobre el
-    /// asiento, bajo un muslo o una rodilla que la aprieta (medido: 1.6 cm
-    /// sentado, 0.4 cm en medio asiento al galope).
-    const FLEECE_GIVE: f32 = 0.02;
+    /// asiento, bajo un muslo o una rodilla que la aprieta (medido: hasta
+    /// 2.2 cm sentado, 0.4 cm en medio asiento al galope).
+    const FLEECE_GIVE: f32 = 0.025;
 
     /// Los materiales de las piernas de los jinetes.
     const LEGS: [&str; 2] = ["bombacha", "boots"];

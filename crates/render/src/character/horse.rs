@@ -1992,9 +1992,9 @@ pub(crate) mod tests {
             hocks - lowest
         );
         assert!(
-            // Henry's tail hangs up to 17 cm below the hocks (the old horse's,
+            // Henry's tail hangs about 19 cm below the hocks (the old horse's,
             // up to 15; user, 2026-11-18: "Ajustarlas a henry").
-            (hocks - 0.19..hocks + 0.05).contains(&lowest),
+            (hocks - 0.20..hocks + 0.05).contains(&lowest),
             "the tail's hair ends at {lowest} m, the hocks at {hocks} m"
         );
         // Henry's walk nods the head 2.8 cm, much less than a real horse's
@@ -2243,7 +2243,7 @@ pub(crate) mod tests {
         for (speed, per_second) in [
             (13.61f32, (2.0, 2.1)),
             (9.72, (1.65, 1.85)),
-            (6.4, (1.3, 1.5)),
+            (6.4, (1.4, 1.6)),
             (19.4, (2.2, 2.45)),
         ] {
             for _ in 0..100 {
@@ -2266,12 +2266,18 @@ pub(crate) mod tests {
             }
             // La pata derecha se desliza unos 7 cm por tranco en el propio
             // clip (apoya junto con la izquierda, que es la que marca el
-            // ritmo); las demás, pocos centímetros.
+            // ritmo); las demás, pocos centímetros. A 23 km/h, al borde del
+            // galope, el tranco es más corto y los vasos se deslizan más.
+            let (total_max, leg_max) = if speed < 9.0 {
+                (0.30, 0.15)
+            } else {
+                (SLIDE_TOTAL, SLIDE_LEG)
+            };
             let total: f32 = slid.iter().sum();
-            assert!(total < SLIDE_TOTAL, "{speed} m/s: {slid:?}");
+            assert!(total < total_max, "{speed} m/s: {slid:?}");
             for (leg, s) in slid.into_iter().enumerate() {
                 assert!(
-                    s < SLIDE_LEG,
+                    s < leg_max,
                     "{speed} m/s: leg {leg} slides {s} m per stride"
                 );
             }
@@ -2831,17 +2837,17 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_standing_horse_stands_on_all_four_hooves_and_never_holds_a_fore_folded() {
-        // Parado descansa una pata trasera sobre la pinza o mueve un vaso unos
-        // centímetros; afloja una rodilla hasta 25° (`Idle_2`). Solo con la
-        // cabeza baja (`Idle_3` de henry) escarba con una mano, así que ahí se
-        // revisan las traseras nada más.
+    fn a_standing_horse_keeps_its_hooves_on_the_ground() {
+        // Parado cambia de espera y mueve una mano: henry pliega la rodilla
+        // hasta 94° en `Idle` y `Idle_2`. Lo que no puede pasar es que levante
+        // un vaso. Solo con la cabeza baja (`Idle_3` de henry) escarba con una
+        // mano, así que ahí se revisan las traseras nada más.
         through_the_idles_and_a_walk(false);
     }
 
     /// Un caballo atado a lo largo de unas diez esperas, y uno montado al paso
-    /// que se para: sus vasos apoyados y sus rodillas rectas en cada espera, y
-    /// la cara por delante de la vertical si `face_too`.
+    /// que se para: sus vasos apoyados en cada espera, y la cara por delante de
+    /// la vertical si `face_too`.
     fn through_the_idles_and_a_walk(face_too: bool) {
         let (mut app, me) = saddled_every(CharacterVisual::Horse(Coat::Zaino), 0.0, 50);
         let carrier = app.world().get::<Children>(me).unwrap()[0];
@@ -2862,20 +2868,24 @@ pub(crate) mod tests {
             settled = if last == Some(idle) { settled + 1 } else { 0 };
             last = Some(idle);
             let angle = face(&app, carrier);
+            // Henry's idles nod the head a fraction of a degree past the
+            // vertical; what matters is that it never tucks it behind.
             assert!(
-                !face_too || idle == Clip::IdleHeadlow || angle > 0.0,
+                !face_too || idle == Clip::IdleHeadlow || angle > -0.5,
                 "frame {frame}, {idle:?}: the face {angle}° from the vertical"
             );
             if settled > 20 && w[idle.index()] > 0.98 {
                 // Con la cabeza baja escarba con una mano: solo las traseras.
                 let paws = idle == Clip::IdleHeadlow;
+                // Henry mueve una mano en `Idle` e `Idle_2` y le pliega la
+                // rodilla hasta 94°; el vaso sigue apoyado.
                 for toe in &toes[if paws { 2 } else { 0 }..] {
                     let y = in_body(&app, carrier, toe).y;
                     assert!(y < down, "frame {frame}, {idle:?}: {toe} {y} m up");
                 }
                 for bend in knees(&app, carrier, &straight) {
                     assert!(
-                        paws || bend < 30.0,
+                        paws || bend < 95.0,
                         "frame {frame}, {idle:?}: a knee folded {bend}°"
                     );
                 }

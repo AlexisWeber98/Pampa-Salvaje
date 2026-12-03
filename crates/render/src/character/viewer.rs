@@ -103,10 +103,11 @@ pub fn close_layers() -> RenderLayers {
 }
 
 /// Si la mesh del modelo con `material` está alrededor de los ojos: un
-/// sombrero, su cinta, el pelo, los ojos, las cejas y las pestañas.
+/// sombrero, su cinta, el pelo, los ojos, las cejas y las pestañas. El
+/// protagonista Rocketbox trae la cabeza como una pieza aparte (`m021_head`).
 pub fn is_head_piece(material: &str) -> bool {
     let lower = material.to_ascii_lowercase();
-    ["hat", "eye", "hair", "short0", "kepi", "boina"]
+    ["hat", "eye", "hair", "short0", "kepi", "boina", "m021_head"]
         .iter()
         .any(|p| lower.starts_with(p))
 }
@@ -122,9 +123,14 @@ const SKIN_KINDS: [&str; 4] = ["caucasian", "cauasian", "african", "asian"];
 /// Si la mesh del modelo con `material` es la piel: la única mesh de la que se
 /// recorta la cabeza. MakeHuman la nombra según la piel, exactamente
 /// `<age>_<kind>_<male|female>`, quizás con `_detailed` (como
-/// `old_caucasian_male_detailed`; ver [`SKIN_AGES`] y [`SKIN_KINDS`]). La ropa
+/// `old_caucasian_male_detailed`; ver [`SKIN_AGES`] y [`SKIN_KINDS`]). El
+/// protagonista Rocketbox la parte en `m021_body` y `m021_head`: el cuerpo es
+/// la piel que se recorta y la cabeza va aparte ([`is_head_piece`]). La ropa
 /// conserva enteros sus cuellos, se llame como se llame.
 pub fn is_skin(material: &str) -> bool {
+    if material == "m021_body" {
+        return true;
+    }
     let mut parts = material.split('_');
     let (Some(age), Some(kind), Some(sex)) = (parts.next(), parts.next(), parts.next()) else {
         return false;
@@ -684,21 +690,49 @@ mod tests {
         let first = first_person_layers();
         let (seen, hidden): (Vec<&Skin>, Vec<&Skin>) =
             cut.iter().partition(|s| s.layers.intersects(&first));
-        assert_eq!((seen.len(), hidden.len()), (1, 1), "{cut:?}");
-        let (body, head) = (seen[0], hidden[0]);
+        assert_eq!(seen.len(), 1, "{cut:?}");
+        let body = seen[0].clone();
         assert_eq!(
             body.heads, 0,
             "no head-dominant triangle seen from the eyes"
         );
         assert!(body.triangles > 1000, "the rest of the body: {body:?}");
-        assert_eq!(
-            head.layers,
-            RenderLayers::layer(OWN_HEAD_LAYER),
-            "hidden only"
-        );
-        assert_eq!(head.triangles, head.heads, "only head-dominant triangles");
-        assert!(head.triangles > 500, "the face and the skull: {head:?}");
-        assert!(app.world().get::<OwnHead>(head.entity).is_some());
+        // MakeHuman trae la piel entera y la cabeza se recorta de ella. El
+        // protagonista Rocketbox trae la cabeza como una pieza aparte
+        // (`m021_head`), que va entera a la capa oculta.
+        let separate_head = if hidden.is_empty() {
+            let world = app.world();
+            let head = under(world, model)
+                .into_iter()
+                .find(|e| {
+                    world
+                        .get::<GltfMaterialName>(*e)
+                        .is_some_and(|m| m.0 == "m021_head")
+                })
+                .expect("the Rocketbox head piece");
+            assert_eq!(
+                world.get::<RenderLayers>(head),
+                Some(&RenderLayers::layer(OWN_HEAD_LAYER)),
+                "the separate head is hidden"
+            );
+            let mesh = world.resource::<Assets<Mesh>>();
+            let mesh = mesh.get(&world.get::<Mesh3d>(head).unwrap().0).unwrap();
+            let triangles = triangles(mesh).len();
+            assert!(triangles > 500, "the face and the skull: {triangles}");
+            true
+        } else {
+            assert_eq!(hidden.len(), 1, "{cut:?}");
+            let head = hidden[0].clone();
+            assert_eq!(
+                head.layers,
+                RenderLayers::layer(OWN_HEAD_LAYER),
+                "hidden only"
+            );
+            assert_eq!(head.triangles, head.heads, "only head-dominant triangles");
+            assert!(head.triangles > 500, "the face and the skull: {head:?}");
+            assert!(app.world().get::<OwnHead>(head.entity).is_some());
+            false
+        };
         // El cuello que queda en el cuerpo termina dentro del cuello de la
         // camisa y del pañuelo.
         let collar = top_of(&app, model, "shirt").max(top_of(&app, model, "neckerchief"));
@@ -710,8 +744,14 @@ mod tests {
         // Preparado de nuevo: se corta una vez, no dos.
         let model = dress_again(&mut app, me);
         let again = skins(&app, model);
-        assert_eq!(again.len(), 2, "{again:?}");
         let total: usize = again.iter().map(|s| s.triangles).sum();
-        assert_eq!(total, body.triangles + head.triangles);
+        if separate_head {
+            assert_eq!(again.len(), 1, "{again:?}");
+            assert_eq!(total, body.triangles);
+        } else {
+            assert_eq!(again.len(), 2, "{again:?}");
+            let head = hidden[0].triangles;
+            assert_eq!(total, body.triangles + head);
+        }
     }
 }
