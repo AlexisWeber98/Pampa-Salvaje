@@ -1504,6 +1504,26 @@ mod tests {
         assert_eq!(errand(&app).stage(), ErrandStage::Talk(Npc::Bairoletto));
     }
 
+    #[test]
+    fn after_the_escape_don_hidalgo_says_act_seven_and_the_story_ends() {
+        let steps = shipped_lines().steps;
+        assert_eq!(steps.len(), 7, "Act 7 must be in errand.ron");
+        let mut app = shipped_app();
+        arrive(&mut app);
+        let hidalgo = errand(&app).standing(Npc::Hidalgo);
+        {
+            let mut run = app.world_mut().resource_mut::<ErrandRun>();
+            run.0 = run.0.clone().with_story(steps[6..].to_vec());
+        }
+        activate_around(&mut app, hidalgo.position);
+        teleport(&mut app, hidalgo.position + hidalgo.heading.forward() * 2.0);
+        let before = said(&app).len();
+        press_f(&mut app);
+        wait_for_scene(&mut app, 6);
+        assert_eq!(said(&app)[before..].to_vec(), scene_lines(6));
+        assert_eq!(errand(&app).stage(), ErrandStage::Done);
+    }
+
     /// Lo que muestra la escena del paso `step` de la historia incluida, en
     /// orden: sus líneas con el nombre de quien habla, y lo que se oye, sin
     /// nombre.
@@ -1743,10 +1763,15 @@ mod tests {
         assert_eq!(said(&app)[before..].to_vec(), scene_shown(5));
         assert_eq!(wallet(&app), Money::new(paid.0 / 100 + 1, paid.0 % 100));
         assert_eq!(app.world().get::<pampa_render::Pillion>(me), None);
-        assert_eq!(errand(&app).stage(), ErrandStage::Done);
+        // Cumplido el acto seis, el objetivo ya manda a Monte Nievas: el acto
+        // siete arranca al hablar con Hidalgo, sin policías en la persecución.
+        assert_eq!(errand(&app).stage(), ErrandStage::MeetHidalgo);
         assert_eq!(
             (objective(&app), app.world().resource::<MapTarget>().0),
-            (None, None)
+            (
+                Some("Volvé a Monte Nievas a ver a Don Hidalgo".to_string()),
+                Some(errand(&app).standing(Npc::Hidalgo).position)
+            )
         );
         let gone = |app: &mut App| {
             let mut q = app.world_mut().query::<&crate::escape::Scripted>();
@@ -2031,7 +2056,8 @@ mod tests {
         let (at, _, _, fallen) = farach(&mut app);
         assert!(at.distance(counter) < 1e-3);
         assert_eq!(fallen, Some(pampa_render::Fallen::LONG_AGO));
-        // Terminado el acto, ni de día vuelve a su puerta.
+        // Cumplido el acto seis sigue tendido en La Colonia: la historia
+        // continúa con el acto siete, así que ni de día vuelve a su puerta.
         {
             let mut run = app.world_mut().resource_mut::<ErrandRun>();
             let town =
@@ -2043,8 +2069,9 @@ mod tests {
         for _ in 0..3 {
             app.update();
         }
-        let mut q = app.world_mut().query::<&StandingNpc>();
-        assert!(q.iter(app.world()).all(|n| n.npc != Npc::Farach));
+        let (at, _, _, fallen) = farach(&mut app);
+        assert!(at.distance(counter) < 1e-3);
+        assert_eq!(fallen, Some(pampa_render::Fallen::LONG_AGO));
         assert!(!blocks_door(&app), "no invisible Farach at the door");
     }
 

@@ -508,7 +508,7 @@ mod tests {
     const STEP: &str = r#"(goal: Talk(Hidalgo), objective: "o", scene: [Say(Hidalgo, "a")])"#;
 
     #[test]
-    fn the_shipped_file_tells_acts_two_to_six_in_order_and_amadeo_apart() {
+    fn the_shipped_file_tells_acts_two_to_seven_in_order_and_amadeo_apart() {
         // Solo la forma de la historia: los textos los escribe el autor en
         // errand.ron y pueden cambiar sin tocar este test.
         let lines = ErrandLines::parse(SHIPPED).expect("shipped errand.ron is valid");
@@ -525,6 +525,7 @@ mod tests {
                 Goal::Talk(Npc::Bairoletto),
                 Goal::Rendezvous,
                 Goal::Hideout,
+                Goal::Talk(Npc::Hidalgo),
             ]
         );
         assert_eq!(lines.police_town, "Eduardo Castex");
@@ -587,6 +588,26 @@ mod tests {
         assert_eq!(monte.first(), Some(&Beat::Cue(Cue::GetOff)));
         assert_eq!(monte.last(), Some(&Beat::Cue(Cue::Leave)));
         assert_eq!(speakers(&lines.steps[5]), ["Bairoletto"]);
+        // Acto 7: de vuelta en Monte Nievas, Don Hidalgo y Lisandro, sin
+        // acciones, palabra por palabra (las líneas largas partidas en comas).
+        let back = &lines.steps[6];
+        assert!(acts(&back.scene).is_empty());
+        assert_eq!(speakers(back), ["Don Hidalgo", "Lisandro"]);
+        let said: Vec<&str> = lines_of(back).into_iter().map(|(_, text)| text).collect();
+        assert_eq!(
+            said,
+            [
+                "¿que hizo m’hijo? Vino la policía buscándolo hace rato.",
+                "Le juro que nuice nada Don Hidalgo, pero me persigue la policía y no se que hacer.",
+                "No se puede quedar conmigo, m’hijo, vuélvase pa’ lo de su madre en la ciudad,",
+                "¡más valiera que se quedara allá, en Pico!",
+                "No puedo volver todavía Don Hidalgo, si he de volver sin plata pal alquiler",
+                "nos van echar a la calle, a la mama y a mi.",
+                "Bueno m’hijo, pero no se puede quedar en el pueblo,",
+                "váyase pal rancho de mi primo Evaristo y escóndase allí unos días,",
+                "èl le va dar trabajo y refugio.",
+            ]
+        );
         // Acto 5, fuera de la historia (no es un paso): el Viejo Amadeo le
         // regala el queso a Lisandro.
         let amadeo = Step {

@@ -1,4 +1,4 @@
-// La historia del capítulo 1, paso a paso (actos 2 a 6 de `historia`): Don
+// La historia del capítulo 1, paso a paso (actos 2 a 7 de `historia`): Don
 // Hidalgo, en la plaza de Monte Nievas, manda al jugador a ver al comisario
 // Elías Farach en la comisaría de Castex. Ver README.md en esta carpeta para
 // las reglas (pasos, escenas, caracteres, longitud).
@@ -114,7 +114,26 @@
                 Leave,
             ],
         ),
-        // Los actos siguientes se agregan aquí como pasos nuevos.
+        // Acto 7, palabra por palabra: "Don Hidalgo te espera en Monte Nievas.
+        // Al llegar:" Vuelve al primer pueblo a hablar con él; sin policías
+        // buscándolo (usuario, 2026-12-01): el viaje lleva tiempo. Las líneas
+        // largas van cortadas en dos o tres en la coma, sin cambiar palabras.
+        (
+            goal: Talk(Hidalgo),
+            objective: "Volvé a Monte Nievas a ver a Don Hidalgo",
+            scene: [
+                Say(Hidalgo, "¿que hizo m’hijo? Vino la policía buscándolo hace rato."),
+                Say(Lisandro, "Le juro que nuice nada Don Hidalgo, pero me persigue la policía y no se que hacer."),
+                Say(Hidalgo, "No se puede quedar conmigo, m’hijo, vuélvase pa’ lo de su madre en la ciudad,"),
+                Say(Hidalgo, "¡más valiera que se quedara allá, en Pico!"),
+                Say(Lisandro, "No puedo volver todavía Don Hidalgo, si he de volver sin plata pal alquiler"),
+                Say(Lisandro, "nos van echar a la calle, a la mama y a mi."),
+                Say(Hidalgo, "Bueno m’hijo, pero no se puede quedar en el pueblo,"),
+                Say(Hidalgo, "váyase pal rancho de mi primo Evaristo y escóndase allí unos días,"),
+                Say(Hidalgo, "èl le va dar trabajo y refugio."),
+            ],
+        ),
+        // El acto 8 (el rancho de Evaristo) se agregará aquí como paso nuevo.
     ],
     // Acto 5, palabra por palabra: "Al hacer una cuadra, un puestero, viejo,
     // vendiendo quesos." No es un paso de la historia: el Viejo Amadeo llama
