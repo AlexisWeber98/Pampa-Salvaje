@@ -623,6 +623,7 @@ mod tests {
             height: 4.5,
             front: Side::South,
             variant: 0,
+            walks_in: false,
         };
         Settlement {
             kind: SettlementKind::Ranch,

@@ -22,6 +22,7 @@
 use crate::clock::TimeOfDay;
 use crate::places::side_normal;
 use crate::rng::Rng;
+use crate::settlement::HouseStyle;
 use crate::town::{Building, BuildingKind};
 use crate::{Aabb, Heading, Rider, Vec2};
 
@@ -151,6 +152,18 @@ pub enum FurnitureKind {
     /// Un tablero en la pared con herramientas colgadas: palas, azadas,
     /// hachas y serruchos.
     Tools,
+    /// Un catre de tela y madera.
+    Bed,
+    /// Una estufa de hierro, con su caño.
+    Stove,
+    /// Un baúl con tapa.
+    Trunk,
+    /// Una alacena de madera contra la pared, con sus estantes y su cornisa.
+    Cupboard,
+    /// Un perchero de pared con las prendas colgadas.
+    Pegs,
+    /// Un banquito bajo, de cuatro patas.
+    Stool,
 }
 
 /// Un mueble: con qué chocan las personas y qué tan alto es.
@@ -203,6 +216,9 @@ pub struct Interior {
     pub door: Door,
     /// Las paredes, con el hueco de la puerta entre los dos tramos del frente.
     pub walls: Vec<Aabb>,
+    /// El espesor de las paredes, en metros: el de la mampostería o el del
+    /// adobe, para el hueco de la puerta.
+    pub wall: f32,
     pub furniture: Vec<Furniture>,
     pub seats: Vec<Seat>,
     /// La mesa donde se juega al truco, con el mazo y los naipes sobre ella,
@@ -268,6 +284,124 @@ impl Interior {
         }
     }
 
+    /// El interior de una casa de campo, vivido: el catre contra la pared del
+    /// fondo, la estufa al otro lado, una mesa con sus dos bancos y un banquito,
+    /// la alacena y el perchero contra la pared de la izquierda, el barril de
+    /// agua y las bolsas de víveres junto a la puerta, y el baúl a la derecha.
+    /// La puerta queda abierta y el paso desde ella, libre.
+    pub fn house(store: &Building, style: HouseStyle) -> Self {
+        let Shell {
+            frame,
+            inner,
+            front,
+            back,
+            walls,
+            door,
+            wall,
+        } = Shell::house(store, style);
+        let mut furniture = Vec::new();
+        let mut put = |kind, (u0, u1, v0, v1): (f32, f32, f32, f32), height| {
+            furniture.push(Furniture {
+                kind,
+                footprint: frame.rect(u0, u1, v0, v1),
+                height,
+            });
+        };
+        // El catre a la izquierda del fondo, con los pies hacia el medio.
+        put(
+            FurnitureKind::Bed,
+            (-inner + 0.15, -inner + 2.05, back - 0.85, back),
+            0.55,
+        );
+        // La estufa a la derecha del fondo.
+        put(
+            FurnitureKind::Stove,
+            (inner - 0.75, inner, back - 0.75, back),
+            1.6,
+        );
+        // La mesa a la derecha, con su banco del lado del medio.
+        let table = (inner - 1.7, inner - 0.2);
+        put(
+            FurnitureKind::Table,
+            (table.0, table.1, front + 2.1, front + 2.9),
+            0.75,
+        );
+        put(
+            FurnitureKind::Bench,
+            (
+                table.0,
+                table.1,
+                front + 2.1 - BENCH.1,
+                front + 2.1,
+            ),
+            BENCH_HEIGHT,
+        );
+        // El baúl a la derecha, cerca de la puerta.
+        put(
+            FurnitureKind::Trunk,
+            (inner - 1.2, inner, front + 0.35, front + 0.95),
+            0.5,
+        );
+        // El segundo banco, del lado de adentro de la mesa: se come de a dos.
+        put(
+            FurnitureKind::Bench,
+            (table.0, table.1, front + 2.9, front + 2.9 + BENCH.1),
+            BENCH_HEIGHT,
+        );
+        // El banquito junto a la mesa, del lado del paso.
+        put(
+            FurnitureKind::Stool,
+            (
+                table.0 - 0.55,
+                table.0 - 0.15,
+                front + 2.35,
+                front + 2.75,
+            ),
+            0.45,
+        );
+        // La alacena contra la pared de la izquierda, con sus estantes.
+        put(
+            FurnitureKind::Cupboard,
+            (-inner, -inner + 0.55, front + 1.6, front + 3.2),
+            1.9,
+        );
+        // El barril de agua en el rincón de adelante, a la izquierda.
+        put(
+            FurnitureKind::Barrel,
+            (-inner, -inner + BARREL, front, front + BARREL),
+            0.9,
+        );
+        // Las bolsas de víveres contra el frente, a la izquierda de la puerta.
+        put(
+            FurnitureKind::Sacks,
+            (
+                -inner + 0.95,
+                -inner + 0.95 + SACKS.0,
+                front,
+                front + SACKS.1,
+            ),
+            0.7,
+        );
+        // El perchero contra la pared de la izquierda, cerca de la puerta: el
+        // poncho y el sombrero colgados.
+        put(
+            FurnitureKind::Pegs,
+            (-inner, -inner + 0.14, front + 0.8, front + 1.55),
+            1.75,
+        );
+        Self {
+            door,
+            walls,
+            wall,
+            furniture,
+            seats: Vec::new(),
+            card_table: None,
+            floor: frame.rect(-inner, inner, front, back),
+            ceiling: store.height,
+            keeper: keeper(&frame, 0.0, back - KEEPER_BEHIND),
+        }
+    }
+
     /// La pulpería: el mostrador con su reja, la estantería del fondo, dos
     /// barriles y tres mesas con sus bancos.
     fn pulperia(store: &Building) -> Self {
@@ -278,6 +412,7 @@ impl Interior {
             back,
             walls,
             door,
+            wall,
         } = Shell::of(store);
         let mut furniture = Vec::new();
         let mut put = |kind, (u0, u1, v0, v1): (f32, f32, f32, f32), height| {
@@ -355,6 +490,7 @@ impl Interior {
         Self {
             door,
             walls,
+            wall,
             furniture,
             card_table: card_table(store, &seats),
             seats,
@@ -382,6 +518,7 @@ impl Interior {
             back,
             walls,
             door,
+            wall,
         } = Shell::of(store);
         let mut furniture = Vec::new();
         let mut put = |kind, (u0, u1, v0, v1): (f32, f32, f32, f32), height| {
@@ -462,6 +599,7 @@ impl Interior {
         Self {
             door,
             walls,
+            wall,
             furniture,
             seats: Vec::new(),
             floor: frame.rect(-inner, inner, front, back),
@@ -477,7 +615,7 @@ impl Interior {
     pub fn doorway(&self) -> Aabb {
         let d = self.door;
         let across = Vec2::new(-d.outward.y, d.outward.x) * (d.width / 2.0);
-        let (a, z) = (d.center + across, d.center - across - d.outward * WALL);
+        let (a, z) = (d.center + across, d.center - across - d.outward * self.wall);
         Aabb::new(
             Vec2::new(a.x.min(z.x), a.y.min(z.y)),
             Vec2::new(a.x.max(z.x), a.y.max(z.y)),
@@ -652,28 +790,49 @@ struct Shell {
     back: f32,
     walls: Vec<Aabb>,
     door: Door,
+    /// El espesor de las paredes de esta sala, en metros.
+    wall: f32,
 }
 
 impl Shell {
     fn of(store: &Building) -> Self {
-        let frame = Frame::of(store);
+        Self::build(
+            Frame::of(store),
+            PROUD,
+            WALL,
+            DOOR_WIDTH,
+            (store.height - DOOR_BELOW_EAVES).min(DOOR_TOP),
+        )
+    }
+
+    /// El casco de una casa de campo: el adobe del render, con su puerta más
+    /// angosta y baja que la de un local.
+    fn house(store: &Building, style: HouseStyle) -> Self {
+        let (proud, wall, width, height) = match style {
+            HouseStyle::AdobeIron => (0.35, 0.5, 0.95, 1.95),
+            _ => (0.55, 0.5, 0.95, 1.95),
+        };
+        Self::build(Frame::of(store), proud, wall, width, height)
+    }
+
+    fn build(frame: Frame, proud: f32, wall: f32, door_width: f32, door_height: f32) -> Self {
         let (width, depth) = (frame.width, frame.depth);
-        let outer = width / 2.0 - PROUD;
-        let inner = outer - WALL;
-        let (front, back) = (PROUD + WALL, depth - PROUD - WALL);
-        let jamb = DOOR_WIDTH / 2.0;
+        let outer = width / 2.0 - proud;
+        let inner = outer - wall;
+        let (front, back) = (proud + wall, depth - proud - wall);
+        let jamb = door_width / 2.0;
         let walls = vec![
-            frame.rect(-outer, -jamb, PROUD, front),
-            frame.rect(jamb, outer, PROUD, front),
-            frame.rect(-outer, outer, back, depth - PROUD),
+            frame.rect(-outer, -jamb, proud, front),
+            frame.rect(jamb, outer, proud, front),
+            frame.rect(-outer, outer, back, depth - proud),
             frame.rect(-outer, -inner, front, back),
             frame.rect(inner, outer, front, back),
         ];
         let door = Door {
-            center: frame.point(0.0, PROUD),
+            center: frame.point(0.0, proud),
             outward: frame.n,
-            width: DOOR_WIDTH,
-            height: (store.height - DOOR_BELOW_EAVES).min(DOOR_TOP),
+            width: door_width,
+            height: door_height,
         };
         Self {
             frame,
@@ -682,6 +841,7 @@ impl Shell {
             back,
             walls,
             door,
+            wall,
         }
     }
 }
@@ -1180,5 +1340,59 @@ mod tests {
         let rooms = t.rooms().count();
         assert_eq!(rooms, 2, "the pulpería and the almacén");
         assert_eq!(colliders.len(), t.obstacles().len() - rooms + swapped);
+    }
+
+    /// Una casa principal de chacra como la del rancho de Evaristo: el catre, la
+    /// estufa, la mesa, sus dos bancos, el banquito, la alacena, el barril, las
+    /// bolsas, el perchero y el baúl, todo adentro y sin encimarse.
+    #[test]
+    fn a_house_is_furnished_within_its_floor_and_leaves_the_door_clear() {
+        let house = Building {
+            kind: BuildingKind::House,
+            footprint: Aabb::from_center_size(Vec2::new(400.0, 400.0), Vec2::new(12.0, 7.0)),
+            height: 3.4,
+            front: crate::Side::South,
+        };
+        let room = Interior::house(&house, HouseStyle::AdobeThatch);
+        let kinds: Vec<FurnitureKind> = room.furniture.iter().map(|f| f.kind).collect();
+        for kind in [
+            FurnitureKind::Bed,
+            FurnitureKind::Stove,
+            FurnitureKind::Table,
+            FurnitureKind::Trunk,
+            FurnitureKind::Cupboard,
+            FurnitureKind::Pegs,
+            FurnitureKind::Stool,
+            FurnitureKind::Barrel,
+            FurnitureKind::Sacks,
+        ] {
+            assert!(kinds.contains(&kind), "the house lacks {kind:?}: {kinds:?}");
+        }
+        assert_eq!(
+            kinds.iter().filter(|k| **k == FurnitureKind::Bench).count(),
+            2,
+            "a bench on each side of the table"
+        );
+        // Todo adentro del piso y nada encimado.
+        for f in &room.furniture {
+            assert!(
+                room.floor.contains(&f.footprint),
+                "{f:?} escapes the floor"
+            );
+        }
+        for (i, f) in room.furniture.iter().enumerate() {
+            for g in &room.furniture[i + 1..] {
+                assert!(
+                    !f.footprint.expanded(-1e-3).intersects(&g.footprint),
+                    "{f:?} / {g:?}"
+                );
+            }
+        }
+        // El paso desde la puerta queda libre: ningún mueble lo cruza.
+        let doorway = Aabb::from_center_size(
+            room.door.center - room.door.outward * 2.0,
+            Vec2::new(0.94, 0.94),
+        );
+        assert!(room.obstacles().all(|o| !o.intersects(&doorway)));
     }
 }

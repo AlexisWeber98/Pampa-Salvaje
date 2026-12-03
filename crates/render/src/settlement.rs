@@ -467,6 +467,7 @@ impl Painter<'_> {
             height: 2.2,
             front: Side::North,
             variant: wreck.variant,
+            walks_in: false,
         };
         let tag = SettlementPart {
             settlement: SettlementPart::ROADSIDE,

@@ -47,7 +47,7 @@ pub(crate) fn building(structure: &Structure, drop: f32) -> Shape {
     match structure.kind {
         StructureKind::MainHouse(style) | StructureKind::WorkerHouse(style) => {
             let main = matches!(structure.kind, StructureKind::MainHouse(_));
-            house(&mut shape, style, main, (w, d, h), drop, v);
+            house(&mut shape, style, main, (w, d, h), drop, v, structure.walks_in);
         }
         StructureKind::Barn => barn(
             &mut shape,
@@ -58,6 +58,14 @@ pub(crate) fn building(structure: &Structure, drop: f32) -> Shape {
             1,
         ),
         _ => return shape,
+    }
+    if let Some(room) = structure.room() {
+        let room = crate::facade::town_buildings::furnished(
+            &structure.building(),
+            structure.variant,
+            &room,
+        );
+        shape.merge(room, Transform::default());
     }
     let wear = wear(structure);
     shape.weather(Weather {
@@ -123,6 +131,7 @@ fn house(
     (w, d, h): (f32, f32, f32),
     drop: f32,
     v: u32,
+    walk_in: bool,
 ) {
     let walls = |thickness: f32, z1: f32| Walls {
         x0: -w / 2.0,
@@ -152,11 +161,17 @@ fn house(
             let len = walls.width();
             let rooms = if len > 8.0 { 3 } else { 2 };
             let door = if rooms == 3 { vec![1] } else { vec![0] };
+            let mut front = spread(len, rooms, &door, (0.95, 1.95), (0.7, 0.85, 1.65));
+            if walk_in {
+                for opening in &mut front {
+                    opening.open = opening.door;
+                }
+            }
             walls.front().build(
                 shape,
                 Surface::Adobe,
-                &spread(len, rooms, &door, (0.95, 1.95), (0.7, 0.85, 1.65)),
-                v,
+                &front,
+                if walk_in { u32::MAX } else { v },
             );
             walls.back().build(
                 shape,

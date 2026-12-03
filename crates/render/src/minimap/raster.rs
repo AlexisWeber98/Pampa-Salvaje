@@ -502,7 +502,8 @@ pub fn structure_color(kind: StructureKind) -> Option<[u8; 4]> {
         StructureKind::Barn
         | StructureKind::Cart
         | StructureKind::WreckedWagon
-        | StructureKind::HitchingPost => palette::SHED,
+        | StructureKind::HitchingPost
+        | StructureKind::Latrine => palette::SHED,
         StructureKind::Tank | StructureKind::Trough | StructureKind::Well => palette::WATER,
         StructureKind::Windpump => palette::INK,
         StructureKind::Haystack => palette::HAY,
@@ -1325,6 +1326,7 @@ pub(crate) mod tests {
             height: 3.0,
             front: Side::South,
             variant: 0,
+            walks_in: false,
         };
         let reach = GroundVec2::new(130.0, 130.0);
         Settlement {

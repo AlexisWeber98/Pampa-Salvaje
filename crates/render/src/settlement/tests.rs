@@ -24,6 +24,7 @@ fn structure(
         height: h,
         front,
         variant: (x * 7.0 + y * 13.0) as u32,
+        walks_in: false,
     }
 }
 
@@ -72,6 +73,7 @@ fn every_kind(hub: (f32, f32)) -> Settlement {
         structure(HitchingPost, at(10.0, 12.0), (3.0, 0.3), 1.1, Side::South),
         structure(Cart, at(30.0, -40.0), (5.0, 2.2), 2.5, Side::North),
         structure(WreckedWagon, at(70.0, 10.0), (4.8, 3.6), 2.2, Side::West),
+        structure(Latrine, at(15.0, 20.0), (1.4, 1.4), 2.2, Side::South),
         structure(Eucalyptus, at(-60.0, -10.0), (1.0, 1.0), 26.0, Side::East),
         structure(Poplar, at(-5.0, -60.0), (1.0, 1.0), 18.0, Side::North),
         // El resto de una hilera corta de álamos, separados 8 m, y un segundo
@@ -299,6 +301,7 @@ fn settlements_share_a_few_ranges_and_one_material_per_surface() {
                 | StructureKind::WreckedWagon
                 | StructureKind::HitchingPost
                 | StructureKind::Haystack
+                | StructureKind::Latrine
         );
         assert_eq!(fades, thin, "{:?}", part.kind);
     }
@@ -318,6 +321,22 @@ fn every_structure_keeps_to_its_triangle_budget() {
             _ => assert!((30..=5_000).contains(&tris), "{:?}: {tris}", st.kind),
         }
     }
+}
+
+#[test]
+fn the_excusado_is_a_little_wooden_closet() {
+    let latrine = structure(
+        StructureKind::Latrine,
+        (0.0, 0.0),
+        (1.4, 1.4),
+        2.2,
+        Side::South,
+    );
+    let shape = props::prop(&latrine, 0.3);
+    assert!(shape.surfaces().any(|s| s == Surface::Planks));
+    assert!(shape.surfaces().any(|s| s == Surface::Recess));
+    let tris = shape.triangles();
+    assert!((100..=2_000).contains(&tris), "{tris} triangles");
 }
 
 #[test]
@@ -1293,6 +1312,7 @@ fn about_six_in_ten_country_houses_rise_damp_and_no_galpon() {
         height: 2.6,
         front: pampa_core::Side::South,
         variant: k.wrapping_mul(0x9e37_79b9).rotate_left(13) ^ k,
+        walks_in: false,
     };
     let share = |kind: StructureKind| {
         let damp = (0..1000)
@@ -1322,6 +1342,23 @@ fn about_six_in_ten_country_houses_rise_damp_and_no_galpon() {
 }
 
 #[test]
+fn a_walk_in_house_merges_its_room_floor_and_furniture() {
+    let mut house = structure(
+        StructureKind::MainHouse(HouseStyle::AdobeThatch),
+        (0.0, 0.0),
+        (12.0, 7.0),
+        3.4,
+        pampa_core::Side::South,
+    );
+    house.walks_in = true;
+    let shape = buildings::building(&house, 0.3);
+    let surfaces: Vec<Surface> = shape.surfaces().collect();
+    assert!(surfaces.contains(&Surface::Paving), "no room floor");
+    assert!(surfaces.contains(&Surface::Sleeper), "no wooden furniture");
+    assert!(surfaces.contains(&Surface::Planks), "no ceiling");
+}
+
+#[test]
 fn each_humble_house_wears_its_own_walls_roof_and_frame() {
     use StructureKind::MainHouse;
     let house = |style: HouseStyle| {
@@ -1331,6 +1368,7 @@ fn each_humble_house_wears_its_own_walls_roof_and_frame() {
             height: 2.6,
             front: pampa_core::Side::South,
             variant: 0,
+            walks_in: false,
         };
         buildings::building(&structure, 0.3)
     };

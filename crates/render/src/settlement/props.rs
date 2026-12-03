@@ -454,6 +454,116 @@ pub(crate) fn hitching_post(structure: &Structure, drop: f32) -> Shape {
     shape
 }
 
+/// El excusado: un cuartito de tablas con su puerta, su rejilla de ventilación
+/// y un techo de tablones con alero, apartado de la casa. La puerta mira al
+/// frente (+Z), donde está el patio.
+pub(crate) fn latrine(structure: &Structure, drop: f32) -> Shape {
+    let size = local_size(structure);
+    let (hx, hz) = (size.x / 2.0, size.y / 2.0);
+    let h = structure.height;
+    let t = 0.09;
+    let base = 0.1;
+    let back_top = h + 0.1;
+    let mut shape = Shape::default();
+    // Piso de tablones, que baja con la pendiente del suelo.
+    shape.block(
+        Surface::Planks,
+        Vec3::new(-hx, -drop, -hz),
+        Vec3::new(hx, base, hz),
+    );
+    // Las tres paredes, y el frente con su puerta metida.
+    shape.block(
+        Surface::Planks,
+        Vec3::new(-hx, base, -hz),
+        Vec3::new(hx, back_top, -hz + t),
+    );
+    shape.block(
+        Surface::Planks,
+        Vec3::new(-hx, base, -hz),
+        Vec3::new(-hx + t, h, hz),
+    );
+    shape.block(
+        Surface::Planks,
+        Vec3::new(hx - t, base, -hz),
+        Vec3::new(hx, h, hz),
+    );
+    let jamb = 0.18;
+    let (d0, d1) = (-hx + jamb, hx - jamb);
+    let door_top = h - 0.25;
+    shape.block(
+        Surface::Planks,
+        Vec3::new(-hx, base, hz - t),
+        Vec3::new(-hx + jamb, h, hz),
+    );
+    shape.block(
+        Surface::Planks,
+        Vec3::new(hx - jamb, base, hz - t),
+        Vec3::new(hx, h, hz),
+    );
+    shape.block(
+        Surface::Planks,
+        Vec3::new(d0, door_top, hz - t),
+        Vec3::new(d1, h, hz),
+    );
+    shape.block(
+        Surface::Planks,
+        Vec3::new(d0, base, hz - t - 0.03),
+        Vec3::new(d1, door_top, hz - t),
+    );
+    // La rejilla de ventilación, oscura, arriba de la puerta.
+    shape.block(
+        Surface::Recess,
+        Vec3::new(-0.22, door_top - 0.42, hz - t - 0.02),
+        Vec3::new(0.22, door_top - 0.2, hz - t + 0.01),
+    );
+    // Un travesaño en Z sobre la puerta y su manija.
+    let z = hz - t + 0.02;
+    shape.beam(
+        Surface::Planks,
+        Vec3::new(d0 + 0.1, base + 0.2, z),
+        Vec3::new(d1 - 0.1, door_top - 0.1, z),
+        0.05,
+    );
+    shape.beam(
+        Surface::Planks,
+        Vec3::new(d0 + 0.1, door_top - 0.1, z),
+        Vec3::new(d1 - 0.1, base + 0.2, z),
+        0.05,
+    );
+    shape.block(
+        Surface::Planks,
+        Vec3::new(d1 - 0.18, 1.0, z),
+        Vec3::new(d1 - 0.08, 1.16, z + 0.06),
+    );
+    // El hastial de cada costado, bajo la caída del techo.
+    for x in [-hx, hx] {
+        let gable = if x > 0.0 {
+            [
+                Vec3::new(x, h, -hz),
+                Vec3::new(x, back_top, -hz),
+                Vec3::new(x, h, hz),
+            ]
+        } else {
+            [
+                Vec3::new(x, h, hz),
+                Vec3::new(x, back_top, -hz),
+                Vec3::new(x, h, -hz),
+            ]
+        };
+        shape.face(Surface::Planks, &gable);
+    }
+    // Techo de tablones, con alero y una caída suave hacia atrás.
+    super::super::facade::walls::slab(
+        &mut shape,
+        Surface::Planks,
+        Vec3::new(0.0, h - 0.02, hz + 0.2),
+        Vec3::new(0.0, back_top, -hz - 0.2),
+        size.x + 0.3,
+        0.07,
+    );
+    shape
+}
+
 /// La carreta: una caja entre dos ruedas altísimas, un toldo de paja arqueado
 /// encima y su larga lanza apoyada en el suelo por delante.
 pub(crate) fn cart(structure: &Structure) -> Shape {
@@ -578,6 +688,7 @@ pub(crate) fn prop(structure: &Structure, drop: f32) -> Shape {
         StructureKind::Haystack => haystack(structure, drop),
         StructureKind::HitchingPost => hitching_post(structure, drop),
         StructureKind::Cart | StructureKind::WreckedWagon => cart(structure),
+        StructureKind::Latrine => latrine(structure, drop),
         _ => Shape::default(),
     }
 }

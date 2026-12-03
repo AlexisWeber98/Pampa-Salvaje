@@ -29,6 +29,7 @@ use crate::character::viewer::world_layers;
 use crate::facade::Surface;
 use crate::facade::town_buildings::{Hinge, lamp_chimney};
 use crate::lamps::{KEROSENE, lamp_glow};
+use crate::settlement::WorldSettlements;
 use crate::terrain::WorldTerrain;
 use crate::town::WorldTowns;
 
@@ -325,8 +326,12 @@ struct Room {
 
 /// Las salas de los pueblos de `towns`, cada una a la altura del suelo bajo
 /// el medio de su edificio, como las levanta el pueblo.
-fn rooms(towns: &WorldTowns, terrain: &WorldTerrain) -> Vec<Room> {
-    towns
+fn rooms(
+    towns: &WorldTowns,
+    settlements: Option<&WorldSettlements>,
+    terrain: &WorldTerrain,
+) -> Vec<Room> {
+    let mut rooms: Vec<Room> = towns
         .0
         .iter()
         .flat_map(|town| town.rooms())
@@ -339,7 +344,27 @@ fn rooms(towns: &WorldTowns, terrain: &WorldTerrain) -> Vec<Room> {
                 ceiling: base + inside.ceiling,
             }
         })
-        .collect()
+        .collect();
+    if let Some(settlements) = settlements {
+        rooms.extend(
+            settlements
+                .0
+                .settlements
+                .iter()
+                .flat_map(|s| s.structures.iter())
+                .filter_map(|st| {
+                    let room = st.room()?;
+                    let c = st.footprint.center();
+                    let base = terrain.0.height(c.x, c.y);
+                    Some(Room {
+                        floor: room.floor,
+                        base,
+                        ceiling: base + room.ceiling,
+                    })
+                }),
+        );
+    }
+    rooms
 }
 
 /// Sigue si la cámara está dentro de una sala y suaviza [`IndoorDim`] hacia
@@ -347,6 +372,7 @@ fn rooms(towns: &WorldTowns, terrain: &WorldTerrain) -> Vec<Room> {
 fn dim_indoors(
     time: Res<Time>,
     towns: Option<Res<WorldTowns>>,
+    settlements: Option<Res<WorldSettlements>>,
     terrain: Option<Res<WorldTerrain>>,
     camera: Query<&GlobalTransform, With<Camera3d>>,
     mut dim: ResMut<IndoorDim>,
@@ -355,8 +381,11 @@ fn dim_indoors(
     let (Some(towns), Some(terrain)) = (towns, terrain) else {
         return;
     };
-    if towns.is_changed() || terrain.is_changed() {
-        *cached = rooms(&towns, &terrain);
+    if towns.is_changed()
+        || terrain.is_changed()
+        || settlements.as_ref().is_some_and(|s| s.is_changed())
+    {
+        *cached = rooms(&towns, settlements.as_deref(), &terrain);
     }
     let inside = camera.iter().next().is_some_and(|eye| {
         let p = eye.translation();
