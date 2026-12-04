@@ -655,10 +655,10 @@ fn run_entered(
         let rider = &mut player.rider;
         match command {
             Command::Help => {
-                // La lista no entra en las LOG_LINES de uso normal: se muestra
-                // entera y el siguiente comando vuelve a recortarla.
-                console.log.clear();
-                console.print_all(format!(": {line}"));
+                // La lista no entra en las LOG_LINES de uso normal: se agrega
+                // entera después de la salida que ya había (el eco se imprimió
+                // arriba) y el siguiente comando vuelve a recortarla. No se
+                // borra el log: `help` no debe descartar lo anterior.
                 HELP.iter().for_each(|help| console.print_all(*help));
             }
             Command::Fauna => match fauna.as_deref().map(crate::fauna::Fauna::all_counts) {
@@ -1757,11 +1757,17 @@ mod tests {
     }
 
     #[test]
-    fn help_lists_every_command_and_the_next_line_trims_the_log_again() {
+    fn help_keeps_earlier_output_lists_everything_and_the_next_line_trims_it() {
         let mut app = app();
+        // Algo que `help` no puede borrar: la salida de un comando anterior.
+        enter(&mut app, "zoom");
         enter(&mut app, "help");
         let log = app.world().resource::<Console>().log.clone();
-        assert_eq!(log.len(), HELP.len() + 1);
+        assert!(
+            log.iter().any(|line| line == "usage: zoom N, as in zoom 2"),
+            "help discarded the earlier output: {log:?}"
+        );
+        assert_eq!(log.len(), HELP.len() + 3);
         for command in HELP {
             assert!(
                 log.iter().any(|line| line.as_str() == *command),
