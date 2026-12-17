@@ -4,3 +4,8 @@
 __pycache__/
 historia
 mecánicas
+
+# Blender sources are generated from assets/ by blender/build_sources.py.
+blender/**/*.blend
+blender/**/*.blend1
+blender/**/textures/

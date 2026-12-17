@@ -21,6 +21,7 @@
 //! - `horse`: un caballo ensillado junto al jugador;
 //! - `milico`: un milico a caballo, quieto, junto al jugador; cada vez el
 //!   siguiente de los tres ([`FigureKind::Milico`]), para mirarlos;
+//! - `evaristo`: Evaristo a pie, quieto, junto al jugador, para mirarlo;
 //! - `buck` / `buck 1` / `buck 2` / `buck 3`: el caballo ensillado sin jinete más cercano
 //!   (a hasta [`BUCK_RANGE`] metros) corcovea una vez con `Buck_1`, `Buck_2` o
 //!   `Buck_3` ([`HorseBuck`]), el corcovo que usará el amansado;
@@ -102,6 +103,7 @@ pub const HELP: &[&str] = &[
     "goto X Y: a point in meters",
     "horse: a saddled horse alongside",
     "milico: the next mounted milico alongside",
+    "evaristo: Evaristo on foot alongside",
     "buck, buck 1, buck 2, buck 3: the nearest horse bucks",
     "pillion on, off: Bairoletto rides behind",
     "turbo on, off: gallop at 70 km/h",
@@ -130,6 +132,8 @@ pub enum Command {
     /// Un milico a caballo, quieto, junto al jugador: el siguiente de los
     /// tres cada vez.
     Milico,
+    /// Evaristo a pie, quieto, junto al jugador, para mirarlo.
+    Evaristo,
     /// El caballo ensillado más cercano corcovea con este clip, uno de
     /// [`Clip::BUCKS`].
     Buck(Clip),
@@ -199,6 +203,7 @@ pub fn parse(line: &str) -> Result<Command, String> {
         ["help"] => Ok(Command::Help),
         ["horse"] => Ok(Command::Horse),
         ["milico"] => Ok(Command::Milico),
+        ["evaristo"] => Ok(Command::Evaristo),
         ["buck"] => Ok(Command::Buck(Clip::Buck)),
         ["buck", "1"] => Ok(Command::Buck(Clip::Buck)),
         ["buck", "2"] => Ok(Command::Buck(Clip::Buck2)),
@@ -886,6 +891,23 @@ fn run_entered(
                 }
                 None => console.print("no room for a milico"),
             },
+            Command::Evaristo if aboard => console.print("not on the train: get off first"),
+            Command::Evaristo => match beside_person(rider, &world.0) {
+                Some(at) => {
+                    let height = world.0.ground_height(at);
+                    commands.spawn((
+                        Name::new("Console evaristo"),
+                        CharacterVisual::Figure(FigureKind::Evaristo),
+                        VisualPose {
+                            heading: rider.heading,
+                            ..default()
+                        },
+                        Transform::from_translation(world_from_ground(at, height)),
+                    ));
+                    console.print("Evaristo on foot alongside");
+                }
+                None => console.print("no room for Evaristo"),
+            },
             Command::Buck(clip) => {
                 let near = saddled
                     .iter()
@@ -928,6 +950,17 @@ pub fn horse_beside(rider: &Rider, world: &World) -> Option<TetheredHorse> {
     let clear = body.radius + rider.collider.radius;
     let spot = world.clear_spot(body, rider.position + left * (clear + 0.5), 30.0)?;
     (spot.distance(rider.position) >= clear).then(|| TetheredHorse::standing(spot, rider.heading))
+}
+
+/// Dónde se para una persona a pie a la izquierda del jugador, en el terreno
+/// despejado más cercano a ese punto y apartada de él.
+pub fn beside_person(rider: &Rider, world: &World) -> Option<GroundVec2> {
+    let ahead = rider.heading.forward();
+    let left = GroundVec2::new(-ahead.y, ahead.x);
+    let body = Circle::new(0.4);
+    let clear = body.radius + rider.collider.radius;
+    let spot = world.clear_spot(body, rider.position + left * (clear + 0.4), 30.0)?;
+    (spot.distance(rider.position) >= clear).then_some(spot)
 }
 
 /// Dónde se para un milico a caballo junto al jugador: como [`horse_beside`],
@@ -1017,6 +1050,7 @@ mod tests {
         assert!(parse("models").unwrap_err().contains("usage"));
         assert_eq!(parse("  Horse "), Ok(Command::Horse));
         assert_eq!(parse("Milico"), Ok(Command::Milico));
+        assert_eq!(parse("evaristo"), Ok(Command::Evaristo));
         assert_eq!(parse("buck"), Ok(Command::Buck(Clip::Buck)));
         assert_eq!(parse("buck 1"), Ok(Command::Buck(Clip::Buck)));
         assert_eq!(parse("Buck 2"), Ok(Command::Buck(Clip::Buck2)));
@@ -1591,6 +1625,29 @@ mod tests {
                 "{at} from {here}"
             );
         }
+    }
+
+    #[test]
+    fn evaristo_stands_on_foot_alongside_the_player() {
+        let mut app = app();
+        enter(&mut app, "goto 100 -200");
+        enter(&mut app, "evaristo");
+        assert_eq!(last_line(&app), "Evaristo on foot alongside");
+        let me = rider(&mut app);
+        let found: Vec<Transform> = {
+            let world = app.world_mut();
+            let mut q = world.query::<(&CharacterVisual, &Transform)>();
+            q.iter(world)
+                .filter(|(visual, _)| {
+                    matches!(visual, CharacterVisual::Figure(FigureKind::Evaristo))
+                })
+                .map(|(_, transform)| *transform)
+                .collect()
+        };
+        assert_eq!(found.len(), 1);
+        let here = world_from_ground(me.position, 0.0).with_y(0.0);
+        let gap = found[0].translation.with_y(0.0).distance(here);
+        assert!(gap < 5.0, "Evaristo {gap} m from the player");
     }
 
     fn pillion(app: &mut App) -> Option<Pillion> {

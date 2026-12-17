@@ -1,0 +1,10 @@
+# Evaristo's grey moustache: the black moustache's strands as grey (see
+# greyscaleTexture in tools/README.md), tinted an old, weathered grey.
+name evaristo_moustache
+diffuseColor 0.66 0.65 0.62
+specularColor 0.01 0.01 0.01
+shininess 0.05
+transparent True
+backfaceCull False
+greyscaleTexture True
+diffuseTexture data/clothes/grinsegold_moustache/Moustache_black_diff.png

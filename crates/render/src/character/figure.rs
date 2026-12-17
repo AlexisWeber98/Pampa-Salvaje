@@ -47,6 +47,10 @@ pub enum FigureKind {
     /// Juan Bautista Bairoletto, de 25 años en 1919: camisa negra, pañuelo de
     /// cuello blanco, un chambergo claro; parado al lado de Farach.
     Bairoletto,
+    /// Evaristo, el primo de Don Hidalgo: un viejo flaco y ciego de unos 70
+    /// años, con boina y poncho, dueño del rancho donde Lisandro aprende el
+    /// oficio de la pampa (Acto 8).
+    Evaristo,
     /// Un milico, agente raso de la policía territorial de La Pampa en 1919,
     /// con el uniforme sencillo del agente (quepí, guerrera azul oscuro con
     /// una columna de botones, bombacha, botas y cinto de cuero).
@@ -69,6 +73,7 @@ impl FigureKind {
             Self::Hidalgo,
             Self::Farach,
             Self::Bairoletto,
+            Self::Evaristo,
         ]
         .into_iter()
         .chain((0..TOWNSFOLK_LOOKS).map(Self::Townsfolk))
@@ -991,6 +996,26 @@ const BAIROLETTO: Look = Look {
     ..PAISANO
 };
 
+/// Evaristo: un viejo flaco y curtido, de pelo y bigote grises, camisa y
+/// chaleco gastados, bombacha, botas, faja, un pañuelo descolorido, boina y
+/// un poncho sobre el hombro.
+const EVARISTO: Look = Look {
+    skin: [184, 140, 104],
+    hair: [150, 146, 138],
+    coat: [128, 118, 100],
+    vest: Some([62, 50, 40]),
+    legs: [70, 64, 54],
+    bombacha: true,
+    shoes: BOOTS,
+    boots: true,
+    faja: Some([40, 34, 28]),
+    neckerchief: Some([176, 168, 150]),
+    head: Headwear::Boina([28, 28, 32]),
+    poncho: Some([92, 60, 46]),
+    moustache: Some([150, 146, 138]),
+    ..PAISANO
+};
+
 /// La guerrera, el quepí y la bombacha del agente: el azul de la policía, un
 /// poco más negro que el del comisario.
 const MILICO_BLUE: Rgb = [30, 34, 54];
@@ -1053,6 +1078,7 @@ fn look(kind: FigureKind) -> &'static Look {
         FigureKind::Hidalgo => &HIDALGO,
         FigureKind::Farach => &FARACH,
         FigureKind::Bairoletto => &BAIROLETTO,
+        FigureKind::Evaristo => &EVARISTO,
         FigureKind::Milico(n) => &MILICOS[(n % MILICO_LOOKS) as usize],
     }
 }
