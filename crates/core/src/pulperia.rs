@@ -88,6 +88,9 @@ const SEAT_OFFSET: f32 = 0.4;
 /// La altura de los bancos, en metros: la parte de arriba del asiento sobre el
 /// piso de ladrillo.
 pub const BENCH_HEIGHT: f32 = 0.45;
+/// La altura del catre de una casa, en metros: la parte de arriba del jergón
+/// sobre el piso de la sala (el `top` con que lo dibuja el render).
+pub const BED_HEIGHT: f32 = 0.55;
 /// Cuánto queda el piso de ladrillo por encima del suelo del lote, en metros
 /// (el render lo dibuja ahí).
 pub const FLOOR_RISE: f32 = 0.05;
@@ -175,13 +178,17 @@ pub struct Furniture {
     pub height: f32,
 }
 
-/// Un lugar para sentarse en un banco, mirando hacia su mesa.
+/// Un lugar para sentarse: en un banco, mirando hacia su mesa, o en el catre
+/// de una casa, mirando hacia la sala.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Seat {
     pub position: Vec2,
     pub facing: Heading,
-    /// La mesa a la que da, por índice.
+    /// La mesa a la que da, por índice; 0 en el catre, que no da a ninguna.
     pub table: usize,
+    /// La altura de la superficie del asiento sobre el piso de la sala, en
+    /// metros: [`BENCH_HEIGHT`] en un banco, [`BED_HEIGHT`] en el catre.
+    pub height: f32,
 }
 
 /// Alguien sentado a una mesa de la pulpería: en el asiento `seat` del
@@ -221,6 +228,9 @@ pub struct Interior {
     pub wall: f32,
     pub furniture: Vec<Furniture>,
     pub seats: Vec<Seat>,
+    /// El asiento del catre de una casa (ver [`BED_HEIGHT`]); ninguna en un
+    /// local.
+    pub catre: Option<Seat>,
     /// La mesa donde se juega al truco, con el mazo y los naipes sobre ella,
     /// por índice; ninguna en un almacén.
     pub card_table: Option<usize>,
@@ -308,11 +318,15 @@ impl Interior {
             });
         };
         // El catre a la izquierda del fondo, con los pies hacia el medio.
-        put(
-            FurnitureKind::Bed,
-            (-inner + 0.15, -inner + 2.05, back - 0.85, back),
-            0.55,
-        );
+        let bed = (-inner + 0.15, -inner + 2.05, back - 0.85, back);
+        put(FurnitureKind::Bed, bed, BED_HEIGHT);
+        // Su asiento, en el borde que da a la sala y mirando hacia ella.
+        let catre = Seat {
+            position: frame.point((bed.0 + bed.1) / 2.0, bed.2),
+            facing: Heading::from_radians(frame.n.y.atan2(frame.n.x)),
+            table: 0,
+            height: BED_HEIGHT,
+        };
         // La estufa a la derecha del fondo.
         put(
             FurnitureKind::Stove,
@@ -395,6 +409,7 @@ impl Interior {
             wall,
             furniture,
             seats: Vec::new(),
+            catre: Some(catre),
             card_table: None,
             floor: frame.rect(-inner, inner, front, back),
             ceiling: store.height,
@@ -482,6 +497,7 @@ impl Interior {
                         position: frame.point(u + du, bv),
                         facing,
                         table,
+                        height: BENCH_HEIGHT,
                     });
                 }
             }
@@ -492,6 +508,7 @@ impl Interior {
             walls,
             wall,
             furniture,
+            catre: None,
             card_table: card_table(store, &seats),
             seats,
             floor: frame.rect(-inner, inner, front, back),
@@ -602,6 +619,7 @@ impl Interior {
             wall,
             furniture,
             seats: Vec::new(),
+            catre: None,
             floor: frame.rect(-inner, inner, front, back),
             ceiling: store.height,
             // En el medio del mostrador, frente a la puerta.
@@ -1394,5 +1412,56 @@ mod tests {
             Vec2::new(0.94, 0.94),
         );
         assert!(room.obstacles().all(|o| !o.intersects(&doorway)));
+    }
+
+    /// La casa expone el asiento de su catre: sobre el borde que da a la sala,
+    /// mirando hacia ella, a la altura del jergón; los locales, ninguno.
+    #[test]
+    fn a_house_room_exposes_a_catre_on_the_room_facing_edge_and_other_rooms_have_none() {
+        let house = Building {
+            kind: BuildingKind::House,
+            footprint: Aabb::from_center_size(Vec2::new(400.0, 400.0), Vec2::new(12.0, 7.0)),
+            height: 3.4,
+            front: crate::Side::South,
+        };
+        let room = Interior::house(&house, HouseStyle::AdobeThatch);
+        let catre = room.catre.expect("a house has a catre");
+        let bed = room
+            .furniture
+            .iter()
+            .find(|f| f.kind == FurnitureKind::Bed)
+            .expect("a house has a bed");
+        // Adentro de la huella del catre, sobre su borde que da a la sala.
+        assert!(bed.footprint.contains_point(catre.position));
+        let toward_room = room.door.outward;
+        let (p, q) = (
+            bed.footprint.min.dot(toward_room),
+            bed.footprint.max.dot(toward_room),
+        );
+        let (_, edge) = (p.min(q), p.max(q));
+        assert!(
+            (catre.position.dot(toward_room) - edge).abs() < 1e-3,
+            "the catre sits on the room-facing edge, not against the back wall"
+        );
+        // A la altura del jergón, y mirando hacia la sala.
+        assert!((catre.height - 0.55).abs() < 1e-6, "{}", catre.height);
+        assert_eq!(catre.height, bed.height);
+        assert!(catre.facing.forward().dot(toward_room) > 0.99);
+
+        // En la pulpería y el almacén no hay catre.
+        let t = castex();
+        let (_, pulperia) = t.pulperia().unwrap();
+        assert_eq!(pulperia.catre, None);
+        let almacen = t
+            .buildings
+            .iter()
+            .find(|b| b.kind == BuildingKind::GeneralStore)
+            .unwrap();
+        assert_eq!(Interior::of(almacen).catre, None);
+        for t in crate::town::tests::sample_towns() {
+            for (_, _, inside) in t.rooms() {
+                assert_eq!(inside.catre, None, "{}", t.name);
+            }
+        }
     }
 }

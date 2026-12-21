@@ -48,13 +48,16 @@ pub enum CharacterVisual {
     /// Solo se dibuja encima un jinete con modelo
     /// ([`model_name`](super::model::model_name)).
     Mounted { rider: FigureKind, coat: Coat },
-    /// Una persona sentada en un banco, quieta, con las manos en el regazo: el
+    /// Una persona sentada en un asiento, quieta, con las manos en el regazo: el
     /// `Transform` de la entidad es la parte de arriba del asiento, con el piso
     /// [`BENCH_HEIGHT`](super::rider::BENCH_HEIGHT) más abajo, y el rumbo de su
-    /// [`VisualPose`], hacia dónde mira. Solo se dibuja con modelo
-    /// ([`model_name`](super::model::model_name)), como un conductor. Pasa el
-    /// rato con su [`Pastime`]: quieto, jugando al truco, fumando, tomando o
-    /// conversando.
+    /// [`VisualPose`], hacia dónde mira. En un banco el asiento está a
+    /// `BENCH_HEIGHT`; en el catre de una casa, a `BED_HEIGHT` (0.55 m): las
+    /// piernas bajan siempre `BENCH_HEIGHT`, así que en el catre los pies quedan
+    /// 10 cm sobre el piso de la sala, tapados por el poncho. Solo se dibuja
+    /// con modelo ([`model_name`](super::model::model_name)), como un
+    /// conductor. Pasa el rato con su [`Pastime`]: quieto, jugando al truco,
+    /// fumando, tomando o conversando.
     Seated(FigureKind, Pastime),
 }
 

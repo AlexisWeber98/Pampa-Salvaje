@@ -25,13 +25,14 @@ use std::collections::BTreeSet;
 use bevy::prelude::*;
 use pampa_core::{
     Aabb, AnimationState, BASE_RATE, Building, Errand, GameClock, Heading, LineTrain, MAX_STEP,
-    Npc, Parked, RailLine, Ride, Run, Stall, Standing, Timetable, TownLayout, TownRiders,
-    Townsfolk, Travel, Vec2, opening, pulperia,
+    Npc, Parked, RailLine, Ride, Run, Stall, Standing, StructureKind, Timetable, TownLayout,
+    TownRiders, Townsfolk, Travel, Vec2, opening, pulperia,
 };
-use pampa_render::character::{Fading, Rising};
+use pampa_render::character::{CharacterModels, Fading, Rising};
 use pampa_render::{
     ActiveTowns, CharacterVisual, CheeseStall, Coat, FigureKind, MapIcon, Rolled, Variant,
-    VehicleVisual, VisualPose, WorldClock, WorldTowns, WorldTrains, world_from_ground,
+    VehicleVisual, VisualPose, WorldClock, WorldSettlements, WorldTowns, WorldTrains,
+    world_from_ground,
 };
 
 use crate::player::{DrivePlayer, GameWorld, Player, drive_player};
@@ -300,6 +301,11 @@ pub struct Keeper {
     pub room: usize,
 }
 
+/// Evaristo, el viejo ciego del rancho: sentado para siempre en el catre de su
+/// casa, sin moverse, mirando hacia la sala.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EvaristoSeated;
+
 /// Se mezcla con la semilla de la gente de cada pueblo para elegir el aspecto
 /// de quien atiende cada local.
 const KEEPER_SEED: u32 = 0x6b65_6570;
@@ -353,6 +359,7 @@ impl Plugin for TownLifePlugin {
                     seat_patrons,
                     walk_away,
                     walk_crowds,
+                    seat_evaristo,
                 )
                     .chain()
                     .in_set(SimulateTown),
@@ -582,20 +589,90 @@ fn seat_patrons(
     }
 }
 
-/// Dónde está alguien sentado en el asiento `seat` de la pulpería `store`:
-/// sobre el banco, en el piso de ladrillo de la sala ([`pulperia_floor`]).
+/// Dónde está alguien sentado en el asiento `seat` de la sala de `store`: sobre
+/// el asiento, a su altura ([`pulperia::Seat::height`]), en el piso de la sala
+/// ([`pulperia_floor`]).
 fn on_bench(store: &Building, seat: pulperia::Seat, world: &GameWorld) -> Transform {
     Transform::from_translation(world_from_ground(
         seat.position,
-        pulperia_floor(store, world) + pulperia::BENCH_HEIGHT,
+        pulperia_floor(store, world) + seat.height,
     ))
 }
 
-/// La altura del piso de ladrillo de la pulpería `store`, la misma con la que
-/// el render dibuja la sala.
+/// La altura del piso de la sala de `store` (el ladrillo de un local o el piso
+/// de una casa), la misma con la que el render dibuja la sala.
 pub fn pulperia_floor(store: &Building, world: &GameWorld) -> f32 {
     let middle = store.footprint.center();
     world.0.terrain.height(middle.x, middle.y) + pulperia::FLOOR_RISE
+}
+
+/// Sienta a Evaristo en el catre de la casa principal del rancho especial
+/// ([`WorldSettlements`]), una sola vez, cuando los modelos de personaje ya
+/// están cargados. Queda para siempre: no depende de pueblos activos ni de la
+/// hora, no tiene cuerpo propio (el catre ya es un obstáculo) y no es un
+/// parroquiano ni un vecino del pueblo.
+fn seat_evaristo(
+    mut commands: Commands,
+    models: Option<Res<CharacterModels>>,
+    settlements: Option<Res<WorldSettlements>>,
+    world: Option<Res<GameWorld>>,
+    seated: Query<(), With<EvaristoSeated>>,
+    mut done: Local<bool>,
+) {
+    if *done || !seated.is_empty() {
+        return;
+    }
+    // Sin los modelos de personaje no se sienta: `Seated` solo se dibuja con
+    // modelo. Se vuelve a intentar cada frame, sin marcar `done`.
+    let Some(models) = models else {
+        return;
+    };
+    if models.of(FigureKind::Evaristo).is_none() {
+        return;
+    }
+    let Some(settlements) = settlements else {
+        return;
+    };
+    let Some(world) = world else {
+        return;
+    };
+    let Some(settlement) = settlements
+        .0
+        .special
+        .and_then(|index| settlements.0.settlements.get(index))
+    else {
+        return;
+    };
+    let Some(house) = settlement
+        .structures
+        .iter()
+        .find(|st| matches!(st.kind, StructureKind::MainHouse(_)) && st.walks_in)
+    else {
+        return;
+    };
+    let Some(catre) = house.room().and_then(|room| room.catre) else {
+        return;
+    };
+    // El `Transform` de un `Seated` es la superficie del asiento y sus piernas
+    // bajan `BENCH_HEIGHT` (0.45 m) hasta el piso. El catre mide 0.55 m: se lo
+    // sienta arriba del jergón, a 0.55 m del piso de la sala, antes que hundir
+    // 10 cm su pelvis en la cama; los pies quedan 10 cm sobre el piso, tapados
+    // por el poncho.
+    let at = world_from_ground(
+        catre.position,
+        pulperia_floor(&house.building(), &world) + catre.height,
+    );
+    commands.spawn((
+        Name::new("Evaristo"),
+        EvaristoSeated,
+        CharacterVisual::Seated(FigureKind::Evaristo, pampa_core::pulperia::Pastime::Rest),
+        VisualPose {
+            heading: catre.facing,
+            ..default()
+        },
+        Transform::from_translation(at),
+    ));
+    *done = true;
 }
 
 /// Hace pararse del banco a quien se va de la pulpería ([`Leaving`]), en
@@ -2100,5 +2177,109 @@ mod tests {
             );
         }
         assert!(jumped);
+    }
+
+    /// El rancho de Evaristo en el mundo incluido: su casa principal es la de
+    /// adobe recorrible, su sala tiene catre, y el sistema lo sienta una sola
+    /// vez cuando están los modelos, para siempre.
+    #[test]
+    fn evaristo_sits_on_his_catre_once_the_models_are_ready_and_never_duplicates() {
+        use pampa_core::pulperia::Pastime;
+        let laid = crate::shipped_world::laid();
+        let loaded = crate::shipped_world::loaded();
+        let special = laid
+            .settlements
+            .special
+            .expect("Evaristo's farm is placed near Monte Nievas");
+        let house = laid.settlements.settlements[special]
+            .structures
+            .iter()
+            .find(|st| matches!(st.kind, StructureKind::MainHouse(_)))
+            .expect("the farm has a main house");
+        assert!(house.walks_in);
+        assert_eq!(
+            house.kind,
+            StructureKind::MainHouse(pampa_core::HouseStyle::AdobeThatch)
+        );
+        let room = house.room().expect("the main house is walk-in");
+        let catre = room.catre.expect("the house room has a catre");
+        let center = house.footprint.center();
+        let at = world_from_ground(
+            catre.position,
+            laid
+                .world
+                .terrain
+                .height(center.x, center.y)
+                + pampa_core::pulperia::FLOOR_RISE
+                + catre.height,
+        );
+
+        let mut app = app_with(loaded.towns.clone(), 0);
+        app.insert_resource(GameWorld(laid.world.clone()))
+            .insert_resource(WorldSettlements(laid.settlements.clone()));
+
+        let evaristos =
+            |app: &mut App| -> Vec<(Entity, String, CharacterVisual, VisualPose, Transform)> {
+                let mut query = app.world_mut().query::<(
+                    Entity,
+                    &Name,
+                    &CharacterVisual,
+                    &VisualPose,
+                    &Transform,
+                )>();
+                query
+                    .iter(app.world())
+                    .filter(|(_, _, visual, ..)| {
+                        matches!(
+                            visual,
+                            CharacterVisual::Seated(FigureKind::Evaristo, Pastime::Rest)
+                        )
+                    })
+                    .map(|(entity, name, visual, pose, transform)| {
+                        (
+                            entity,
+                            name.as_str().to_string(),
+                            *visual,
+                            *pose,
+                            *transform,
+                        )
+                    })
+                    .collect()
+            };
+
+        // Sin los modelos de personaje todavía no se sienta (no queda una
+        // silla vacía) y el sistema vuelve a intentarlo.
+        app.update();
+        assert!(evaristos(&mut app).is_empty());
+        // Con el recurso pero sin el modelo de Evaristo, tampoco.
+        app.insert_resource(CharacterModels::default());
+        app.update();
+        assert!(evaristos(&mut app).is_empty());
+        // Cuando el modelo está, se sienta una vez.
+        let mut models = CharacterModels::default();
+        models.0.insert("evaristo", Default::default());
+        app.insert_resource(models);
+        app.update();
+        let found = evaristos(&mut app);
+        assert_eq!(found.len(), 1, "{found:?}");
+        let (entity, name, visual, pose, transform) = &found[0];
+        assert_eq!(name, "Evaristo");
+        assert_eq!(
+            *visual,
+            CharacterVisual::Seated(FigureKind::Evaristo, Pastime::Rest)
+        );
+        assert_eq!(pose.heading, catre.facing);
+        assert_eq!(transform.translation, at);
+        // Es un asiento permanente, no un parroquiano ni un vecino del pueblo.
+        assert!(app.world().get::<Patron>(*entity).is_none());
+        assert!(app.world().get::<StandingNpc>(*entity).is_none());
+        // Actualizaciones repetidas no lo duplican ni lo mueven.
+        for _ in 0..5 {
+            app.update();
+        }
+        let again = evaristos(&mut app);
+        assert_eq!(again.len(), 1, "{again:?}");
+        assert_eq!(again[0].0, *entity);
+        assert_eq!(again[0].4.translation, at);
     }
 }
