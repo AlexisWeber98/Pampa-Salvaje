@@ -110,7 +110,7 @@ fn spot_seed(p: GroundVec2) -> u32 {
 impl ChunkFauna {
     /// Vacas, caballos, liebres, teros, rapaces, patos, zorros, ñandúes,
     /// armadillos, vizcachas, felinos y nutrias.
-    #[cfg(test)]
+    #[cfg(any(test, debug_assertions))]
     fn counts(&self) -> [usize; KINDS] {
         let mut counts = [
             self.herds.iter().map(|h| h.0.cows.len()).sum(),
@@ -178,7 +178,7 @@ impl Fauna {
     /// armadillos (mulitas y peludos), vizcachas, felinos (gatos monteses,
     /// pumas y yaguaretés) y nutrias vivos ahora (lo que muestra el comando
     /// `fauna` de la consola).
-    #[cfg(test)]
+    #[cfg(any(test, debug_assertions))]
     pub fn all_counts(&self) -> [usize; KINDS] {
         let all = self.chunks.values().chain([&self.strays]);
         all.fold([0; KINDS], |mut sum, c| {
