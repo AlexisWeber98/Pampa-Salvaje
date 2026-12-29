@@ -76,7 +76,7 @@ use crate::abilities::{PlayerAbilities, Unlocked};
 use crate::camera::free_cam::FreeCam;
 use crate::errand::Mountable;
 use crate::first_person::ViewMode;
-use crate::player::{DrivePlayer, GameWorld, Player, PlayerTuning};
+use crate::player::{DrivePlayer, GameWorld, Player, PlayerTuning, teleport};
 use crate::ride::OnTrain;
 
 /// Máximo de líneas de salida que se mantienen en pantalla.
@@ -925,17 +925,6 @@ fn run_entered(
             }
         }
     }
-}
-
-/// Pone a `rider` en `to`, en reposo y mirando hacia el mismo lado, a pie o a
-/// caballo como estaba.
-pub fn teleport(rider: &mut Rider, transform: &mut Transform, to: GroundVec2, world: &World) {
-    let heading = rider.heading;
-    *rider = match rider.travel() {
-        Travel::OnFoot => Rider::on_foot(to, heading, world),
-        Travel::Riding => Rider::new(to, heading, world),
-    };
-    transform.translation = world_from_ground(rider.position, rider.height);
 }
 
 /// Un caballo parado a unos metros a la izquierda del jinete (o en el terreno

@@ -85,6 +85,22 @@ pub fn player_visual_on(travel: Travel, coat: Coat) -> CharacterVisual {
     }
 }
 
+/// Pone a `rider` en `to`, en reposo y mirando hacia el mismo lado, a pie o a
+/// caballo como estaba.
+pub(crate) fn teleport(
+    rider: &mut Rider,
+    transform: &mut Transform,
+    to: GroundVec2,
+    world: &World,
+) {
+    let heading = rider.heading;
+    *rider = match rider.travel() {
+        Travel::OnFoot => Rider::on_foot(to, heading, world),
+        Travel::Riding => Rider::new(to, heading, world),
+    };
+    transform.translation = world_from_ground(rider.position, rider.height);
+}
+
 /// El pelaje del caballo que monta el jugador (o que montó por última vez): el
 /// alazán de Don Hidalgo hasta que monte otro.
 #[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]

@@ -28,7 +28,7 @@ use pampa_render::character::Fading;
 
 use crate::errand::{Approach, Conversation, ErrandDialogue, ErrandProgress, ErrandRun, Talk};
 use crate::life::{FADE_SECONDS, LEAVING_PACE, Populated, StandingNpc, npc_figure, pulperia_floor};
-use crate::player::{GameWorld, Player};
+use crate::player::{GameWorld, Player, teleport};
 use crate::pulperia::HeldOpen;
 
 /// Cuánto camina Bairoletto adentro de la pulpería, desde la puerta, antes de
@@ -336,7 +336,7 @@ pub(crate) fn back_to_the_door(
     };
     let out = porch.heading.forward();
     player.rider.heading = Heading::from_radians(out.x.atan2(-out.y));
-    crate::console::teleport(
+    teleport(
         &mut player.rider,
         &mut transform,
         porch.position + out * BACK_AT_DOOR,
