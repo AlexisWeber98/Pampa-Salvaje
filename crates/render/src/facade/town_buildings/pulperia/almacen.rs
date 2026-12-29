@@ -59,7 +59,7 @@ impl Against {
     }
 
     /// Cuánto mide a lo largo de su pared.
-    fn len(&self) -> f32 {
+    pub(super) fn len(&self) -> f32 {
         match self.wall {
             Wall::Back | Wall::Front => self.r.x1 - self.r.x0,
             Wall::Left | Wall::Right => self.r.z1 - self.r.z0,
@@ -67,7 +67,7 @@ impl Against {
     }
 
     /// Cuánto entra desde su pared hacia la sala.
-    fn depth(&self) -> f32 {
+    pub(super) fn depth(&self) -> f32 {
         match self.wall {
             Wall::Back | Wall::Front => self.r.z1 - self.r.z0,
             Wall::Left | Wall::Right => self.r.x1 - self.r.x0,
@@ -76,7 +76,7 @@ impl Against {
 
     /// El punto `(s, d)` a la altura `y` sobre el piso, en el espacio propio
     /// del edificio.
-    fn at(&self, s: f32, d: f32, y: f32) -> Vec3 {
+    pub(super) fn at(&self, s: f32, d: f32, y: f32) -> Vec3 {
         let r = self.r;
         let y = ROOM_FLOOR + y;
         match self.wall {
@@ -88,7 +88,7 @@ impl Against {
     }
 
     /// Una caja de `s0..s1`, `d0..d1` e `y0..y1`.
-    fn solid(
+    pub(super) fn solid(
         &self,
         shape: &mut Shape,
         surface: Surface,
@@ -101,7 +101,7 @@ impl Against {
     }
 
     /// Una caja biselada de `s0..s1`, `d0..d1` e `y0..y1`.
-    fn chamfered(
+    pub(super) fn chamfered(
         &self,
         shape: &mut Shape,
         surface: Surface,
@@ -115,7 +115,7 @@ impl Against {
     }
 
     /// Una barra de `a` a `b`, cada uno `(s, d, y)`.
-    fn beam(
+    pub(super) fn beam(
         &self,
         shape: &mut Shape,
         surface: Surface,
@@ -133,7 +133,7 @@ impl Against {
 
     /// Una rotación que lleva el eje `+Z` del dibujo (de la pared hacia la
     /// sala) al de la pared.
-    fn turn(&self) -> Quat {
+    pub(super) fn turn(&self) -> Quat {
         let toward = self.at(0.0, 1.0, 0.0) - self.at(0.0, 0.0, 0.0);
         Quat::from_rotation_arc(Vec3::Z, toward.normalize())
     }

@@ -350,9 +350,11 @@ pub(crate) mod tests {
             assert!(root().0.join(&path).is_file(), "{path}");
         }
         let milicos = crate::character::model::MILICOS;
+        // Cuatro personajes con nombre propio (el protagonista, Hidalgo,
+        // Farach y Bairoletto) y Evaristo, más los atuendos y los milicos.
         assert_eq!(
             models.0.len(),
-            4 + OUTFITS.len() + milicos.len(),
+            5 + OUTFITS.len() + milicos.len(),
             "each folder once"
         );
         // Los milicos igual: tres modelos, cualquiera sea el número.

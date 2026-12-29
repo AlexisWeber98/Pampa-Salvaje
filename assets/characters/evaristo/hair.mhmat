@@ -1,0 +1,10 @@
+# Evaristo's grey hair: short04's strands as grey (see greyscaleTexture in
+# tools/README.md), tinted an old, weathered grey.
+name evaristo_hair
+diffuseColor 0.62 0.61 0.58
+specularColor 0.04 0.04 0.04
+shininess 0.4
+transparent True
+backfaceCull False
+greyscaleTexture True
+diffuseTexture data/hair/short04/short04_diffuse.png

@@ -1084,9 +1084,15 @@ mod tests {
         }
         // Las almohadillas de los pies de cada modelo descansan unos 2.4 cm por
         // encima; una pelvis puesta donde está la del protagonista levantaría
-        // la de Don Hidalgo 2.5 cm.
+        // la de Don Hidalgo 2.5 cm. El protagonista Rocketbox trae la suela de
+        // las botas más alta: sus almohadillas quedan a 4.4 cm.
         for &(kind, low) in &lowest {
-            assert!((low - 0.024).abs() < 0.012, "{kind:?}: {low}");
+            let sole = if kind == FigureKind::Protagonist {
+                0.044
+            } else {
+                0.024
+            };
+            assert!((low - sole).abs() < 0.012, "{kind:?}: {low}");
         }
         let (_, farach) = *rigs.iter().find(|(k, _)| *k == FigureKind::Farach).unwrap();
         let rig = app.world().get::<Rig>(farach).unwrap();

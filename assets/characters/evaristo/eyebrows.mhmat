@@ -1,0 +1,9 @@
+# Evaristo's grey eyebrows: eyebrow003 as grey, tinted.
+name evaristo_eyebrows
+diffuseColor 0.58 0.57 0.54
+specularColor 0 0 0
+shininess 0.5
+transparent True
+backfaceCull False
+greyscaleTexture True
+diffuseTexture data/eyebrows/eyebrow003/eyebrow003.png

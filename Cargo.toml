@@ -36,6 +36,7 @@ bevy = { version = "=0.20.0", default-features = false, features = [
     "bevy_render",
     "bevy_core_pipeline",
     "bevy_pbr",
+    "bevy_post_process",
     "bevy_color",
     "bevy_mesh",
     "bevy_image",

@@ -1150,6 +1150,7 @@ mod tests {
             height: 2.6,
             front: Side::South,
             variant: 0,
+            walks_in: false,
         };
         let adobe = super::super::buildings::building(
             &structure(StructureKind::MainHouse(HouseStyle::AdobeThatch)),

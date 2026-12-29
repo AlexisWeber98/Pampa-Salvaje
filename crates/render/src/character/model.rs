@@ -70,6 +70,7 @@ pub fn model_name(kind: FigureKind) -> Option<&'static str> {
         FigureKind::Hidalgo => Some("hidalgo"),
         FigureKind::Farach => Some("farach"),
         FigureKind::Bairoletto => Some("bairoletto"),
+        FigureKind::Evaristo => Some("evaristo"),
         FigureKind::Townsfolk(look) => Some(outfit(look)),
         FigureKind::Milico(n) => Some(MILICOS[(n % MILICO_LOOKS) as usize]),
     }
@@ -379,7 +380,7 @@ pub(crate) mod tests {
     fn every_character_model_is_skinned_within_the_triangle_budget() {
         use bevy::gltf::gltf::Semantic;
         let townsfolk = crate::character::townsfolk::OUTFITS;
-        for name in ["hidalgo", "farach", "bairoletto", "protagonist"]
+        for name in ["hidalgo", "farach", "bairoletto", "evaristo", "protagonist"]
             .into_iter()
             .chain(townsfolk)
             .chain(MILICOS)

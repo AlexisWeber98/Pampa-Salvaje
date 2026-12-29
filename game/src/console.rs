@@ -21,7 +21,8 @@
 //! - `horse`: un caballo ensillado junto al jugador;
 //! - `milico`: un milico a caballo, quieto, junto al jugador; cada vez el
 //!   siguiente de los tres ([`FigureKind::Milico`]), para mirarlos;
-//! - `buck` / `buck 2` / `buck 3`: el caballo ensillado sin jinete más cercano
+//! - `evaristo`: Evaristo a pie, quieto, junto al jugador, para mirarlo;
+//! - `buck` / `buck 1` / `buck 2` / `buck 3`: el caballo ensillado sin jinete más cercano
 //!   (a hasta [`BUCK_RANGE`] metros) corcovea una vez con `Buck_1`, `Buck_2` o
 //!   `Buck_3` ([`HorseBuck`]), el corcovo que usará el amansado;
 //! - `pillion on` / `pillion off`: Bairoletto va en ancas detrás del jugador,
@@ -48,7 +49,7 @@
 //! - `zoom N`: en la vista libre, el zoom exacto (`zoom 2` ve el doble de
 //!   cerca, `zoom 1` vuelve al normal), entre x1 y
 //!   x[`MAX_ZOOM`](crate::camera::free_cam::MAX_ZOOM);
-//! - `help`: la lista.
+//! - `help`: todos los comandos, sin recortar la salida ([`HELP`]).
 //!
 //! `goto` pone al jugador (y al caballo, si cabalga) en el terreno despejado
 //! más cercano al lugar ([`World::clear_spot`]) y mueve allí el foco del
@@ -91,25 +92,29 @@ const SEARCH: f32 = 300.0;
 /// Hasta qué distancia del jugador, en metros, `buck` busca un caballo.
 pub const BUCK_RANGE: f32 = 30.0;
 
-/// Lo que la consola enumera con `help`.
-pub const HELP: [&str; 17] = [
-    "goto lake, pico, castex, nievas, metileo, caleufu",
-    "goto ranch, ranch castex, ranch pico, herd",
-    "goto gato, puma, yaguarete: face the nearest",
+/// Todos los comandos que entiende la consola, para `help`.
+pub const HELP: &[&str] = &[
+    "help: this list",
+    "goto lake: the nearest lagoon",
+    "goto arocena, pico, castex, nievas, metileo, caleufu: a town or lagoon by any word of its name",
+    "goto ranch, ranch castex, ranch pico: a ranch, or the nearest to a town",
+    "goto herd: the nearest cattle pasture",
+    "goto gato, puma, yaguarete: 15 m from a cat, facing it",
     "goto X Y: a point in meters",
     "horse: a saddled horse alongside",
-    "buck, buck 2, buck 3: the nearest horse bucks",
-    "fauna: the animals nearby",
-    "unlock all: every ability",
-    "money N: N more pesos, as in money 2,50",
-    "milico: a mounted milico alongside",
+    "milico: the next mounted milico alongside",
+    "evaristo: Evaristo on foot alongside",
+    "buck, buck 1, buck 2, buck 3: the nearest horse bucks",
     "pillion on, off: Bairoletto rides behind",
-    "models on, off: MakeHuman or old figures",
-    "time HH or HH:MM: move the clock on",
-    "turbo on, off: gallop at 70 kmh",
+    "turbo on, off: gallop at 70 km/h",
     "view fp, tp: first or third person",
-    "view free: fly, WASD mouse Space Ctrl Shift",
-    "zoom N: x2, x4 in view free, 1 resets",
+    "view free: fly with WASD, mouse, Space, Ctrl, Shift",
+    "zoom N: in view free; 1 resets",
+    "money N: N more pesos, as in money 2,50",
+    "time HH or HH:MM: move the clock on",
+    "unlock all: every ability",
+    "models on, off: MakeHuman or old figures",
+    "fauna: the animals nearby",
 ];
 
 /// Si las teclas de este frame abren (o cierran) la consola: Ctrl+Shift+F12.
@@ -127,6 +132,8 @@ pub enum Command {
     /// Un milico a caballo, quieto, junto al jugador: el siguiente de los
     /// tres cada vez.
     Milico,
+    /// Evaristo a pie, quieto, junto al jugador, para mirarlo.
+    Evaristo,
     /// El caballo ensillado más cercano corcovea con este clip, uno de
     /// [`Clip::BUCKS`].
     Buck(Clip),
@@ -196,6 +203,7 @@ pub fn parse(line: &str) -> Result<Command, String> {
         ["help"] => Ok(Command::Help),
         ["horse"] => Ok(Command::Horse),
         ["milico"] => Ok(Command::Milico),
+        ["evaristo"] => Ok(Command::Evaristo),
         ["buck"] => Ok(Command::Buck(Clip::Buck)),
         ["buck", "1"] => Ok(Command::Buck(Clip::Buck)),
         ["buck", "2"] => Ok(Command::Buck(Clip::Buck2)),
@@ -462,6 +470,16 @@ pub struct Console {
 impl Console {
     fn print(&mut self, line: impl Into<String>) {
         self.log.push(line.into());
+        self.trim_log();
+    }
+
+    /// Imprime sin recortar, para que `help` muestre la lista entera: el
+    /// siguiente comando vuelve a dejar solo las últimas [`LOG_LINES`] líneas.
+    fn print_all(&mut self, line: impl Into<String>) {
+        self.log.push(line.into());
+    }
+
+    fn trim_log(&mut self) {
         let extra = self.log.len().saturating_sub(LOG_LINES);
         self.log.drain(..extra);
     }
@@ -641,7 +659,13 @@ fn run_entered(
         };
         let rider = &mut player.rider;
         match command {
-            Command::Help => HELP.iter().for_each(|h| console.print(*h)),
+            Command::Help => {
+                // La lista no entra en las LOG_LINES de uso normal: se agrega
+                // entera después de la salida que ya había (el eco se imprimió
+                // arriba) y el siguiente comando vuelve a recortarla. No se
+                // borra el log: `help` no debe descartar lo anterior.
+                HELP.iter().for_each(|help| console.print_all(*help));
+            }
             Command::Fauna => match fauna.as_deref().map(crate::fauna::Fauna::all_counts) {
                 Some(
                     [
@@ -867,6 +891,23 @@ fn run_entered(
                 }
                 None => console.print("no room for a milico"),
             },
+            Command::Evaristo if aboard => console.print("not on the train: get off first"),
+            Command::Evaristo => match beside_person(rider, &world.0) {
+                Some(at) => {
+                    let height = world.0.ground_height(at);
+                    commands.spawn((
+                        Name::new("Console evaristo"),
+                        CharacterVisual::Figure(FigureKind::Evaristo),
+                        VisualPose {
+                            heading: rider.heading,
+                            ..default()
+                        },
+                        Transform::from_translation(world_from_ground(at, height)),
+                    ));
+                    console.print("Evaristo on foot alongside");
+                }
+                None => console.print("no room for Evaristo"),
+            },
             Command::Buck(clip) => {
                 let near = saddled
                     .iter()
@@ -909,6 +950,17 @@ pub fn horse_beside(rider: &Rider, world: &World) -> Option<TetheredHorse> {
     let clear = body.radius + rider.collider.radius;
     let spot = world.clear_spot(body, rider.position + left * (clear + 0.5), 30.0)?;
     (spot.distance(rider.position) >= clear).then(|| TetheredHorse::standing(spot, rider.heading))
+}
+
+/// Dónde se para una persona a pie a la izquierda del jugador, en el terreno
+/// despejado más cercano a ese punto y apartada de él.
+pub fn beside_person(rider: &Rider, world: &World) -> Option<GroundVec2> {
+    let ahead = rider.heading.forward();
+    let left = GroundVec2::new(-ahead.y, ahead.x);
+    let body = Circle::new(0.4);
+    let clear = body.radius + rider.collider.radius;
+    let spot = world.clear_spot(body, rider.position + left * (clear + 0.4), 30.0)?;
+    (spot.distance(rider.position) >= clear).then_some(spot)
 }
 
 /// Dónde se para un milico a caballo junto al jugador: como [`horse_beside`],
@@ -998,6 +1050,7 @@ mod tests {
         assert!(parse("models").unwrap_err().contains("usage"));
         assert_eq!(parse("  Horse "), Ok(Command::Horse));
         assert_eq!(parse("Milico"), Ok(Command::Milico));
+        assert_eq!(parse("evaristo"), Ok(Command::Evaristo));
         assert_eq!(parse("buck"), Ok(Command::Buck(Clip::Buck)));
         assert_eq!(parse("buck 1"), Ok(Command::Buck(Clip::Buck)));
         assert_eq!(parse("Buck 2"), Ok(Command::Buck(Clip::Buck2)));
@@ -1574,6 +1627,29 @@ mod tests {
         }
     }
 
+    #[test]
+    fn evaristo_stands_on_foot_alongside_the_player() {
+        let mut app = app();
+        enter(&mut app, "goto 100 -200");
+        enter(&mut app, "evaristo");
+        assert_eq!(last_line(&app), "Evaristo on foot alongside");
+        let me = rider(&mut app);
+        let found: Vec<Transform> = {
+            let world = app.world_mut();
+            let mut q = world.query::<(&CharacterVisual, &Transform)>();
+            q.iter(world)
+                .filter(|(visual, _)| {
+                    matches!(visual, CharacterVisual::Figure(FigureKind::Evaristo))
+                })
+                .map(|(_, transform)| *transform)
+                .collect()
+        };
+        assert_eq!(found.len(), 1);
+        let here = world_from_ground(me.position, 0.0).with_y(0.0);
+        let gap = found[0].translation.with_y(0.0).distance(here);
+        assert!(gap < 5.0, "Evaristo {gap} m from the player");
+    }
+
     fn pillion(app: &mut App) -> Option<Pillion> {
         let mut q = app
             .world_mut()
@@ -1714,9 +1790,11 @@ mod tests {
         app.update();
         app.update();
         let (_, lines) = panel_lines(&mut app);
-        // Las últimas LOG_LINES líneas del log, y luego el prompt vacío.
+        // `help` no se recorta: la lista entera, después de su eco, y el
+        // prompt vacío.
         let log = app.world().resource::<Console>().log.clone();
-        assert_eq!(log.len(), LOG_LINES);
+        assert_eq!(log.len(), HELP.len() + 1);
+        assert_eq!(log.first().map(String::as_str), Some(": help"));
         assert_eq!(log.last().map(String::as_str), HELP.last().copied());
         let expected: Vec<&str> = log.iter().map(String::as_str).chain([": -"]).collect();
         assert_eq!(lines, expected);
@@ -1733,6 +1811,29 @@ mod tests {
         app.update();
         app.update();
         assert_eq!(children(&mut app), before, "rewritten while idle");
+    }
+
+    #[test]
+    fn help_keeps_earlier_output_lists_everything_and_the_next_line_trims_it() {
+        let mut app = app();
+        // Algo que `help` no puede borrar: la salida de un comando anterior.
+        enter(&mut app, "zoom");
+        enter(&mut app, "help");
+        let log = app.world().resource::<Console>().log.clone();
+        assert!(
+            log.iter().any(|line| line == "usage: zoom N, as in zoom 2"),
+            "help discarded the earlier output: {log:?}"
+        );
+        assert_eq!(log.len(), HELP.len() + 3);
+        for command in HELP {
+            assert!(
+                log.iter().any(|line| line.as_str() == *command),
+                "help is missing {command}"
+            );
+        }
+        // Un comando normal vuelve al tope de LOG_LINES.
+        enter(&mut app, "fauna");
+        assert_eq!(app.world().resource::<Console>().log.len(), LOG_LINES);
     }
 
     #[test]

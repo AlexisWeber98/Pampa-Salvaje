@@ -970,6 +970,21 @@ mod tests {
         (towns, errand)
     }
 
+    /// La misma historia con el paso del acto 7 al final.
+    fn story_with_return() -> Vec<Step> {
+        use crate::story::Speaker;
+        let mut steps = story();
+        steps.push(Step {
+            goal: Goal::Talk(Npc::Hidalgo),
+            objective: Some("Volvé a Monte Nievas a ver a Don Hidalgo".into()),
+            scene: vec![Beat::Line {
+                speaker: Speaker::Npc(Npc::Hidalgo),
+                text: "¿que hizo m’hijo?".into(),
+            }],
+        });
+        steps
+    }
+
     /// Un punto a `d` metros al este de `p`.
     fn east(p: Vec2, d: f32) -> Vec2 {
         p + Vec2::new(d, 0.0)
@@ -1709,5 +1724,33 @@ mod tests {
             end.distance(hidalgo) >= Errand::PERSON_FOOTPRINT / 2.0,
             "{end:?}"
         );
+    }
+
+    #[test]
+    fn talking_to_hidalgo_after_the_escape_plays_the_act_seven_scene_and_ends() {
+        let (_, base) = errand();
+        let him = base.standing(Npc::Hidalgo);
+        let mut e = base.with_story(story_with_return());
+        assert_eq!(
+            e.talk(Npc::Hidalgo, him.position),
+            Some(ErrandEvent::Talked(Npc::Hidalgo))
+        );
+        assert_eq!(
+            e.mount(e.horse().1.position),
+            Some(ErrandEvent::MountedHorse)
+        );
+        assert_eq!(
+            e.talk(Npc::Farach, e.standing(Npc::Farach).position),
+            Some(ErrandEvent::Talked(Npc::Farach))
+        );
+        assert_eq!(e.stage(), ErrandStage::MeetHidalgo);
+        assert_eq!(e.target(), Some(him.position));
+        assert_eq!(
+            e.talk(Npc::Hidalgo, him.position),
+            Some(ErrandEvent::Talked(Npc::Hidalgo))
+        );
+        assert_eq!(e.last_scene(), &story_with_return()[3].scene[..]);
+        assert_eq!(e.stage(), ErrandStage::Done);
+        assert_eq!(e.objective(), None);
     }
 }

@@ -28,9 +28,13 @@ use std::collections::{HashMap, HashSet};
 use std::f32::consts::{PI, TAU};
 use std::sync::Arc;
 
+use crate::pulperia::Interior;
 use crate::rng::Rng;
 use crate::road::segment_distance;
-use crate::{Aabb, FenceLayout, RailLine, RoadNetwork, Side, Terrain, TownLayout, Vec2};
+use crate::{
+    Aabb, Building, BuildingKind, FenceLayout, RailLine, RoadNetwork, Side, Terrain, TownLayout,
+    Vec2,
+};
 
 /// Qué es un asentamiento, del más pobre al más rico.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -100,6 +104,9 @@ pub enum StructureKind {
     /// borde de un patio o en la banquina de un camino: escenografía, un
     /// obstáculo chico.
     WreckedWagon,
+    /// Un excusado: un cuartito de tablas con su letrina, apartado de la casa,
+    /// como se usaba en el campo de 1919.
+    Latrine,
     /// Donde crece un eucalipto del monte; solo bloquea su tronco.
     Eucalyptus,
     /// Donde crece un álamo de la alameda de entrada; solo bloquea su tronco.
@@ -167,9 +174,33 @@ pub struct Structure {
     pub front: Side,
     /// Variante con semilla (el render elige con ella una forma o una textura).
     pub variant: u32,
+    /// Si la casa se recorre por dentro: su puerta queda abierta y sus paredes
+    /// y muebles son los obstáculos, no la huella entera.
+    pub walks_in: bool,
 }
 
 impl Structure {
+    /// La casa de este asentamiento como un [`Building`], para reutilizar el
+    /// interior de las casas de pueblo.
+    pub fn building(&self) -> Building {
+        Building {
+            kind: BuildingKind::House,
+            footprint: self.footprint,
+            height: self.height,
+            front: self.front,
+        }
+    }
+
+    /// La sala de esta casa, si se recorre por dentro.
+    pub fn room(&self) -> Option<Interior> {
+        let style = match self.kind {
+            StructureKind::MainHouse(style) | StructureKind::WorkerHouse(style) => style,
+            _ => return None,
+        };
+        self.walks_in
+            .then(|| Interior::house(&self.building(), style))
+    }
+
     /// El punto a [`Settlement::DOOR_REACH`] metros hacia afuera del centro de
     /// su frente: donde termina su huella.
     pub fn door(&self) -> Vec2 {
@@ -208,6 +239,13 @@ impl Structure {
                 )]
             }
             StructureKind::Corral => corral_rails(self.footprint, self.front),
+            StructureKind::MainHouse(_) | StructureKind::WorkerHouse(_) if self.walks_in => {
+                let room = self.room().expect("a walk-in house has a room");
+                room.walls
+                    .into_iter()
+                    .chain(room.furniture.into_iter().map(|f| f.footprint))
+                    .collect()
+            }
             _ => vec![self.footprint],
         }
     }
@@ -293,6 +331,9 @@ impl Settlement {
     /// Espacio libre mínimo entre dos huellas de edificio, en metros: cabe un
     /// jinete.
     pub const GAP: f32 = 3.0;
+    /// A qué distancia de la pared de la casa queda el borde del excusado, en
+    /// metros: lo bastante lejos para el olor y cerca para cruzarlo a pie.
+    pub const LATRINE_REACH: f32 = 5.0;
     /// Distancia mínima desde la línea central de una huella hasta una huella
     /// de edificio, en metros.
     pub const CORRIDOR: f32 = Track::HALF_WIDTH + 1.0;
@@ -346,6 +387,20 @@ impl Settlement {
     }
 }
 
+/// Un asentamiento pedido para un pueblo concreto, antes de la mezcla con
+/// semilla: su tipo y, si tiene casa principal, el estilo y si se recorre por
+/// dentro.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SpecialSettlement {
+    /// El índice del pueblo dentro de `towns`.
+    pub town: usize,
+    pub kind: SettlementKind,
+    /// El estilo de su casa principal.
+    pub house: HouseStyle,
+    /// Si su casa principal se recorre por dentro.
+    pub walks_in: bool,
+}
+
 /// Todos los asentamientos del mundo, con la zona prohibida que respeta la
 /// flora silvestre.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -355,6 +410,12 @@ pub struct SettlementLayout {
     /// Los pueblos para los que se pidió una estancia y no obtuvieron ninguna
     /// (ver [`Self::build_with_ranches`]): quien llama avisa sobre ellos.
     pub unplaced_ranches: Vec<usize>,
+    /// El asentamiento especial colocado, por índice dentro de
+    /// [`Self::settlements`], si se pidió uno (ver [`Self::build_with_special`]).
+    pub special: Option<usize>,
+    /// El pueblo cuyo asentamiento especial no entró en ningún campo, para que
+    /// quien llama avise.
+    pub unplaced_special: Option<usize>,
     /// Carros abandonados en las banquinas de los caminos, entre el borde del
     /// camino y su alambrado: unos pocos en todo el mapa (ver
     /// [`Self::ROADSIDE_WRECKS`]).
@@ -509,6 +570,21 @@ impl SettlementLayout {
         fences: &FenceLayout,
         ranch_towns: &[usize],
     ) -> Self {
+        Self::build_with_special(terrain, towns, line, fences, ranch_towns, None)
+    }
+
+    /// Como [`Self::build_with_ranches`], con un asentamiento `special`
+    /// colocado antes de la mezcla con semilla: una granja o un rancho pedido
+    /// para un pueblo concreto, con su casa principal del estilo pedido y, si
+    /// `walks_in`, recorrible por dentro.
+    pub fn build_with_special(
+        terrain: &Terrain,
+        towns: &[TownLayout],
+        line: &RailLine,
+        fences: &FenceLayout,
+        ranch_towns: &[usize],
+        special: Option<SpecialSettlement>,
+    ) -> Self {
         let rails: Vec<(Vec2, Vec2)> = line
             .segments()
             .map(|s| (s.start, s.end))
@@ -573,6 +649,56 @@ impl SettlementLayout {
                 unplaced_ranches.push(town);
             }
         }
+        let mut special_index = None;
+        let mut unplaced_special = None;
+        if let Some(request) = special {
+            if let Some(band) = towns.get(request.town).map(TownLayout::leveled) {
+                let gap = |p: Vec2| band.closest_point(p).distance(p);
+                let mut open: Vec<(f32, usize)> = fences
+                    .gates
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, g)| g.open)
+                    .map(|(i, g)| (gap(g.at), i))
+                    .collect();
+                open.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+                let mut done = false;
+                let mut tried = 0;
+                for reach in Self::RANCH_REACH {
+                    for &(_, index) in open.iter().filter(|(d, _)| *d <= reach).skip(tried) {
+                        tried += 1;
+                        let rng = Rng::new(terrain.seed ^ SPECIAL_SEED, index as u32);
+                        let forced = Some((request.kind, Self::RANCH_TRIES));
+                        if site.settle_gate(index, rng, forced, &mut placed, &town_gap) {
+                            done = true;
+                            break;
+                        }
+                    }
+                    if done {
+                        break;
+                    }
+                }
+                if done {
+                    let index = placed.settlements.len() - 1;
+                    let settlement = &mut placed.settlements[index];
+                    if let Some(main) = settlement
+                        .structures
+                        .iter_mut()
+                        .find(|st| matches!(st.kind, StructureKind::MainHouse(_)))
+                    {
+                        main.kind = StructureKind::MainHouse(request.house);
+                        main.walks_in = request.walks_in;
+                        special_index = Some(index);
+                    } else {
+                        unplaced_special = Some(request.town);
+                    }
+                } else {
+                    unplaced_special = Some(request.town);
+                }
+            } else {
+                unplaced_special = Some(request.town);
+            }
+        }
         for (index, gate) in fences.gates.iter().enumerate() {
             if !gate.open {
                 continue;
@@ -609,6 +735,8 @@ impl SettlementLayout {
             settlements,
             keep_out: Arc::new(keep_out),
             unplaced_ranches,
+            special: special_index,
+            unplaced_special,
             roadside,
             gate_tracks,
         }
@@ -1127,6 +1255,7 @@ impl<'a> Compound<'a> {
             self.corral((12.0, 16.0), self.round(18.0, 30.0));
         }
         self.extras(0.6, 0.25, (7.0, 10.0), (10.0, 20.0));
+        let _ = self.place_latrine(0);
         true
     }
 
@@ -1214,6 +1343,7 @@ impl<'a> Compound<'a> {
         if self.chance(Settlement::WRECKS.0) {
             self.wreck((40.0, 70.0));
         }
+        let _ = self.place_latrine(casco);
         true
     }
 
@@ -1309,6 +1439,7 @@ impl<'a> Compound<'a> {
         if self.chance(Settlement::WRECKS.1) {
             self.wreck((60.0, 110.0));
         }
+        let _ = self.place_latrine(casco);
         true
     }
 
@@ -1595,6 +1726,46 @@ impl<'a> Compound<'a> {
         None
     }
 
+    /// Coloca el excusado a [`Settlement::LATRINE_REACH`] metros del borde de
+    /// la casa `house`: primero de un costado (el que elige su variante),
+    /// después del otro y por último detrás. No lleva huella: se llega por el
+    /// pasto. Un intento que no entra no es un error: el asentamiento se queda
+    /// sin excusado.
+    fn place_latrine(&mut self, house: usize) -> Option<usize> {
+        let structure = self.structures[house];
+        let center = structure.footprint.center();
+        let size = structure.footprint.size();
+        let front = match structure.front {
+            Side::North => Vec2::new(0.0, 1.0),
+            Side::South => Vec2::new(0.0, -1.0),
+            Side::East => Vec2::new(1.0, 0.0),
+            Side::West => Vec2::new(-1.0, 0.0),
+        };
+        let side = Vec2::new(-front.y, front.x);
+        let (half_forward, half_side) = match structure.front {
+            Side::North | Side::South => (size.y / 2.0, size.x / 2.0),
+            Side::East | Side::West => (size.x / 2.0, size.y / 2.0),
+        };
+        let part = Part {
+            kind: StructureKind::Latrine,
+            size: Vec2::new(1.4, 1.4),
+            height: 2.2,
+        };
+        let offset = Settlement::LATRINE_REACH + part.size.x / 2.0;
+        let first = if structure.variant & 1 == 0 {
+            1.0
+        } else {
+            -1.0
+        };
+        [
+            center + side * (first * (half_side + offset)),
+            center - side * (first * (half_side + offset)),
+            center - front * (half_forward + offset),
+        ]
+        .into_iter()
+        .find_map(|at| self.place_at(part, at))
+    }
+
     /// Coloca `part` en algún lugar de `spot`, mirando hacia el centro, con su
     /// huella de ramal cuando tiene una puerta. Devuelve su índice.
     fn place(&mut self, part: Part, spot: Spot) -> Option<usize> {
@@ -1628,6 +1799,7 @@ impl<'a> Compound<'a> {
             height: part.height,
             front,
             variant: self.rng.next() >> 8,
+            walks_in: false,
         };
         if !self.fits_by(structure.footprint, lane) {
             return None;
@@ -1861,6 +2033,8 @@ const SETTLEMENT_SEED: u32 = 0x5e77_1e05;
 const GATE_TRACK_SEED: u32 = 0x9a7e_7a0c;
 /// Se mezcla con la semilla del terreno para las estancias forzadas.
 const RANCH_SEED: u32 = 0x7a2c_4e11;
+/// Se mezcla con la semilla del terreno para el asentamiento especial.
+const SPECIAL_SEED: u32 = 0x51ec_1a11;
 /// Se mezcla con la semilla del terreno para los carros abandonados al costado
 /// del camino.
 const WRECK_SEED: u32 = 0x3c4a_7a5e;
@@ -2598,6 +2772,7 @@ pub(crate) mod tests {
             height: 1.6,
             front: Side::North,
             variant: 0,
+            walks_in: false,
         };
         let rails = corral.obstacles();
         assert_eq!(rails.len(), 5);
@@ -2870,6 +3045,69 @@ pub(crate) mod tests {
             SettlementLayout::build_with_ranches(&world.terrain, towns, line, fences, &[]),
             plain
         );
+    }
+
+    #[test]
+    fn a_special_house_lands_before_the_seeded_mix_and_can_be_walked_in() {
+        let (world, towns, line, fences) = fenced();
+        let town = ranch_towns(towns)[0];
+        let request = SpecialSettlement {
+            town,
+            kind: SettlementKind::Farm,
+            house: HouseStyle::AdobeThatch,
+            walks_in: true,
+        };
+        let layout = SettlementLayout::build_with_special(
+            &world.terrain,
+            towns,
+            line,
+            fences,
+            &[],
+            Some(request),
+        );
+        let index = layout.special.expect("the farm fits near its town");
+        let settlement = &layout.settlements[index];
+        assert_eq!(settlement.kind, SettlementKind::Farm);
+        let house = settlement
+            .structures
+            .iter()
+            .find(|st| matches!(st.kind, StructureKind::MainHouse(_)))
+            .expect("a main house");
+        assert_eq!(house.kind, StructureKind::MainHouse(HouseStyle::AdobeThatch));
+        assert!(house.walks_in);
+        let room = house.room().expect("the house is walk-in");
+        assert_eq!(room.walls.len(), 5);
+        assert!(room.floor.size().x > 0.0 && room.floor.size().y > 0.0);
+        // El excusado queda afuera y a unos cinco metros de la casa.
+        let latrine = settlement
+            .structures
+            .iter()
+            .find(|st| st.kind == StructureKind::Latrine)
+            .expect("the farm has an outhouse");
+        assert!(!latrine.footprint.intersects(&house.footprint));
+        assert!(!house
+            .footprint
+            .expanded(Settlement::LATRINE_REACH - 1.0)
+            .contains_point(latrine.footprint.center()));
+        assert!(house
+            .footprint
+            .expanded(Settlement::LATRINE_REACH + 1.0)
+            .contains_point(latrine.footprint.center()));
+        assert_eq!(latrine.obstacles(), vec![latrine.footprint]);
+        // El pedido de un pueblo que no existe no coloca nada y se informa.
+        let missing = SettlementLayout::build_with_special(
+            &world.terrain,
+            towns,
+            line,
+            fences,
+            &[],
+            Some(SpecialSettlement {
+                town: towns.len() + 1,
+                ..request
+            }),
+        );
+        assert!(missing.special.is_none());
+        assert_eq!(missing.unplaced_special, Some(towns.len() + 1));
     }
 
     #[test]

@@ -3586,7 +3586,9 @@ pub(crate) mod tests {
                 count += 1;
             }
         }
-        assert_eq!((count, hash), (60250, 0xde91_b5d4_177b_5063));
+        // La letrina del rancho corre el keep-out del casco y con él dos
+        // árboles del mundo plantado; el resto del layout no cambió.
+        assert_eq!((count, hash), (60252, 0xcb34_2db0_10e6_518e));
     }
 
     /// Cargar chunks por streaming a través de una caché chica, y el primero de

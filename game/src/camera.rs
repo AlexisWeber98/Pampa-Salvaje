@@ -38,11 +38,16 @@
 //! ([`free_cam`]): mientras vuela, ni la órbita, ni la primera persona, ni la
 //! cabeza del jugador la mueven.
 
+use bevy::camera::Hdr;
 use bevy::camera::visibility::VisibilitySystems;
 use bevy::input::InputSystems;
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::light::SimulationLightSystems;
+use bevy::pbr::{ScreenSpaceAmbientOcclusion, ScreenSpaceAmbientOcclusionQualityLevel};
+use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
+use bevy::render::view::Msaa;
+use bevy::render::view::{ColorGrading, ColorGradingGlobal, ColorGradingSection};
 use bevy::transform::TransformSystems;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 use pampa_core::{
@@ -327,9 +332,25 @@ impl CameraOccluders {
                 .iter()
                 .flat_map(|s| s.structures.iter())
                 .filter(|s| s.kind.is_house() || s.kind == StructureKind::Barn)
-                .map(|s| {
+                .flat_map(|s| {
                     let g = ground(s.footprint.center());
-                    Occluder::column(s.footprint, g, g + s.height + ROOF_ALLOWANCE)
+                    match s.room() {
+                        Some(room) => room
+                            .walls
+                            .iter()
+                            .map(|w| Occluder::column(*w, g, g + room.ceiling + ROOF_ALLOWANCE))
+                            .chain(std::iter::once(Occluder {
+                                footprint: s.footprint,
+                                bottom: g + room.ceiling,
+                                top: g + room.ceiling + ROOF_ALLOWANCE,
+                            }))
+                            .collect::<Vec<_>>(),
+                        None => vec![Occluder::column(
+                            s.footprint,
+                            g,
+                            g + s.height + ROOF_ALLOWANCE,
+                        )],
+                    }
                 }),
         );
         self
@@ -387,16 +408,39 @@ impl CameraOccluders {
 /// cámara: adentro, la cámara se queda en la sala en lugar de salir a la calle
 /// por el hueco. Afuera o en el umbral no hay ninguna, así que al cruzarlo la
 /// cámara nunca arranca dentro de un oclusor.
-fn room_door(towns: Option<&WorldTowns>, at: GroundVec2, world: &World) -> Option<Occluder> {
-    let town = towns?.0.iter().find(|t| t.extent().contains_point(at))?;
-    let (_, store, inside) = town
-        .rooms()
-        .find(|(_, _, inside)| inside.floor.contains_point(at))?;
-    let g = world.ground_height(store.footprint.center());
+fn room_door(
+    towns: Option<&WorldTowns>,
+    settlements: Option<&WorldSettlements>,
+    at: GroundVec2,
+    world: &World,
+) -> Option<Occluder> {
+    if let Some((_, store, inside)) = towns
+        .and_then(|towns| towns.0.iter().find(|t| t.extent().contains_point(at)))
+        .and_then(|town| {
+            town.rooms()
+                .find(|(_, _, inside)| inside.floor.contains_point(at))
+        })
+    {
+        let g = world.ground_height(store.footprint.center());
+        return Some(Occluder::column(
+            inside.doorway(),
+            g,
+            g + inside.ceiling + ROOF_ALLOWANCE,
+        ));
+    }
+    let layout = &settlements?.0;
+    let (room, center) = layout.settlements.iter().find_map(|s| {
+        s.structures.iter().find_map(|st| {
+            st.room()
+                .filter(|room| room.floor.contains_point(at))
+                .map(|room| (room, st.footprint.center()))
+        })
+    })?;
+    let g = world.ground_height(center);
     Some(Occluder::column(
-        inside.doorway(),
+        room.doorway(),
         g,
-        g + inside.ceiling + ROOF_ALLOWANCE,
+        g + room.ceiling + ROOF_ALLOWANCE,
     ))
 }
 
@@ -779,10 +823,43 @@ fn spawn_camera(mut commands: Commands) {
     commands.spawn((
         Name::new("Follow camera"),
         Camera3d::default(),
+        Msaa::Off,
         Transform::from_xyz(0.0, 4.0, 9.0).looking_at(Vec3::Y, Vec3::Y),
         FollowCamera::default(),
         CameraRig::default(),
         CameraReach::default(),
+        Hdr,
+        Bloom {
+            intensity: 0.08,
+            ..Bloom::NATURAL
+        },
+        ColorGrading {
+            global: ColorGradingGlobal {
+                temperature: 0.05,
+                tint: -0.01,
+                ..default()
+            },
+            shadows: ColorGradingSection {
+                saturation: 0.96,
+                contrast: 1.03,
+                ..default()
+            },
+            midtones: ColorGradingSection {
+                saturation: 1.05,
+                contrast: 1.04,
+                ..default()
+            },
+            highlights: ColorGradingSection {
+                saturation: 1.02,
+                contrast: 1.02,
+                gamma: 0.98,
+                ..default()
+            },
+        },
+        ScreenSpaceAmbientOcclusion {
+            quality_level: ScreenSpaceAmbientOcclusionQualityLevel::Low,
+            ..default()
+        },
         // También la cabeza propia del jugador, hasta que la primera persona la
         // descarta.
         world_layers(),
@@ -980,7 +1057,12 @@ fn follow_player(
         let them = world_from_ground(other, world.0.ground_height(other))
             + Vec3::Y * follow.on_foot_look_height;
         let (spot, at) = scene_view(target, them);
-        let door = room_door(towns.as_deref(), rider.position, &world.0);
+    let door = room_door(
+        towns.as_deref(),
+        settlements.as_deref(),
+        rider.position,
+        &world.0,
+    );
         let clear = clear_reach(at, spot, occluders.0.iter().chain(&door)).min(1.0);
         transform.translation = at.lerp(spot, clear);
         transform.look_at(at, Vec3::Y);
@@ -1051,7 +1133,12 @@ fn follow_player(
         });
         trunks.extend(solid.along(world.0.config, target, desired));
     }
-    let door = room_door(towns.as_deref(), rider.position, &world.0);
+    let door = room_door(
+            towns.as_deref(),
+            settlements.as_deref(),
+            rider.position,
+            &world.0,
+        );
     let allowed = clear_reach(
         target,
         desired,
@@ -1570,6 +1657,7 @@ mod tests {
                 height: 18.0,
                 front: pampa_core::Side::South,
                 variant: 0,
+                walks_in: false,
             }],
             tracks: Vec::new(),
             bounds: spot,

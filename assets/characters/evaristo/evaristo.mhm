@@ -1,0 +1,41 @@
+# Evaristo, el primo de Don Hidalgo: pampeano federal nacido en 1849, ciego
+# hace cuarenta años por la campaña del Desierto (Acto 8). Un viejo de unos
+# 70 años, flaco y curtido, casi nunca de pie: vive sentado en un catre, con
+# una boina, un poncho y la escopeta de dos caños debajo del poncho. La ropa
+# es la de un paisano pobre y gastado; el juego lo sienta con el clip
+# `sit_idle`.
+#
+# Lines MakeHuman does not know (it warns and skips them) are read by
+# tools/mh2gltf.py: piece (see ../README.md). Credits in ../CREDITS.md.
+version v1.1.1
+name evaristo
+modifier macrodetails/Gender 1.000000
+modifier macrodetails/Age 0.850000
+modifier macrodetails/African 0.050000
+modifier macrodetails/Asian 0.250000
+modifier macrodetails/Caucasian 0.700000
+modifier macrodetails-universal/Muscle 0.300000
+modifier macrodetails-universal/Weight 0.150000
+modifier macrodetails-height/Height 0.200000
+modifier macrodetails-proportions/BodyProportions 0.400000
+skeleton game_engine.mhskel
+skinMaterial skins/middleage_caucasian_male/middleage_caucasian_male.mhmat
+proxy male1591 d7e4934e-daed-4ad5-a055-18c9cba487dc
+eyes Low-Poly 1cc97a30-85a1-42e6-a9f7-b3e753732baa
+material Low-Poly 1cc97a30-85a1-42e6-a9f7-b3e753732baa eyes/materials/grey.mhmat
+eyebrows eyebrow003 4089e4e3-b842-40f4-91a4-0686118f7535
+material eyebrow003 4089e4e3-b842-40f4-91a4-0686118f7535 eyebrows.mhmat
+hair short04 e09bfd91-f83f-4f9a-ba8c-4635cd1ae0d8
+material short04 e09bfd91-f83f-4f9a-ba8c-4635cd1ae0d8 hair.mhmat
+clothes grinsegold_moustache 8dbdff2d-495f-4dd6-8f27-5898ae4a3ad9
+material grinsegold_moustache 8dbdff2d-495f-4dd6-8f27-5898ae4a3ad9 moustache.mhmat
+clothesHideFaces True
+subdivide False
+piece shirt color=0.50,0.45,0.38 top=6.0
+piece waistcoat color=0.20,0.17,0.14 vneck=5.0
+piece bombacha color=0.28,0.25,0.20 bottom=0.98
+piece boots color=0.18,0.14,0.10 top=1.75
+piece sash color=0.14,0.12,0.10 width=0.9
+piece neckerchief color=0.70,0.66,0.58 drop=0.5
+piece boina color=0.11,0.11,0.13 fit=0.6 height=0.13 width=1.4 lean=0.25 droop=0.30
+piece poncho color=0.34,0.22,0.16 side=1 width=1.8 thick=0.16 hang=1.4

@@ -22,8 +22,8 @@
 mod almacen;
 
 use bevy::prelude::*;
-use pampa_core::Aabb;
 use pampa_core::pulperia::{FurnitureKind, Interior, walks_in};
+use pampa_core::{Aabb, Building, BuildingKind};
 
 use super::super::italianate::{FANLIGHT, leaf_spans, panelled_leaf};
 use super::super::materials::{Livery, Paint, Surface};
@@ -62,9 +62,18 @@ impl Rect {
 /// espacio (el frente en `+Z`), o `None` si `lot` no se recorre por dentro.
 pub(crate) fn interior(lot: &Lot) -> Option<Shape> {
     let room = room(lot)?;
-    let local = |a: Aabb| local_rect(lot, a);
+    Some(furnished(&lot.building, lot.variant, &room))
+}
+
+/// La sala `room` amueblada en el espacio propio de `building` (el frente en
+/// `+Z`), con la variante `variant` para los detalles.
+pub(crate) fn furnished(building: &Building, variant: u32, room: &Interior) -> Shape {
+    let local = |a: Aabb| local_rect(building, a);
     let floor = local(room.floor);
     let ceiling = room.ceiling - CEILING_BELOW;
+    // Una casa de campo: su mesa se pone como la de una casa, no como la de la
+    // pulpería, y su estufa lleva la olla y la pava encima.
+    let home = building.kind == BuildingKind::House;
     let mut shape = Shape::default();
     floor_and_ceiling(&mut shape, floor, ceiling);
     let mut barrels = 0;
@@ -77,31 +86,43 @@ pub(crate) fn interior(lot: &Lot) -> Option<Shape> {
                 counter(&mut shape, r, top, ceiling);
                 counter_things(&mut shape, r, top);
             }
-            FurnitureKind::Shelves => shelves(&mut shape, r, top, lot.variant),
+            FurnitureKind::Shelves => shelves(&mut shape, r, top, variant),
             FurnitureKind::Barrel => {
                 barrel(&mut shape, r, top, barrels == 0);
                 barrels += 1;
             }
             FurnitureKind::Table => {
                 table(&mut shape, r, top);
-                table_things(&mut shape, r, top, tables, room.card_table, lot.variant);
+                if home {
+                    home_table_things(&mut shape, r, top);
+                } else {
+                    table_things(&mut shape, r, top, tables, room.card_table, variant);
+                }
                 tables += 1;
             }
             FurnitureKind::Bench => bench(&mut shape, r, top),
             FurnitureKind::ShopCounter => almacen::shop_counter(&mut shape, r, top),
             FurnitureKind::Goods => {
                 let wall = almacen::Against::of(r, floor);
-                almacen::goods(&mut shape, wall, f.height, lot.variant);
+                almacen::goods(&mut shape, wall, f.height, variant);
             }
             FurnitureKind::Sacks => almacen::sacks(&mut shape, r, top),
             FurnitureKind::Saddlery => {
                 almacen::saddlery(&mut shape, almacen::Against::of(r, floor), top)
             }
             FurnitureKind::Tools => almacen::tools(&mut shape, almacen::Against::of(r, floor), top),
+            FurnitureKind::Bed => bed(&mut shape, r, top),
+            FurnitureKind::Stove => stove(&mut shape, r, top, home),
+            FurnitureKind::Trunk => trunk(&mut shape, r, top),
+            FurnitureKind::Cupboard => {
+                cupboard(&mut shape, almacen::Against::of(r, floor), top, variant)
+            }
+            FurnitureKind::Pegs => pegs(&mut shape, almacen::Against::of(r, floor), top),
+            FurnitureKind::Stool => stool(&mut shape, r, top),
         }
     }
-    kerosene_lamp(&mut shape, lamp_at(lot, &room), ceiling);
-    Some(shape)
+    kerosene_lamp(&mut shape, lamp_at(building, room), ceiling);
+    shape
 }
 
 /// La sala de core de `lot`, si es un local que se recorre: la pulpería o un
@@ -111,16 +132,16 @@ fn room(lot: &Lot) -> Option<Interior> {
 }
 
 /// Dónde arde la mecha del farol que cuelga en el medio de `room`, la sala
-/// de `lot`, en el espacio propio del edificio.
-fn lamp_at(lot: &Lot, room: &Interior) -> Vec3 {
-    let (x, z) = local_rect(lot, room.floor).center();
+/// de `building`, en el espacio propio del edificio.
+fn lamp_at(building: &Building, room: &Interior) -> Vec3 {
+    let (x, z) = local_rect(building, room.floor).center();
     Vec3::new(x, room.ceiling - CEILING_BELOW - LAMP_DROP, z)
 }
 
 /// Dónde arde la mecha del farol de la pulpería de `lot`, en el espacio
 /// propio del edificio, o `None` si `lot` no es una pulpería.
 pub(crate) fn lamp_flame(lot: &Lot) -> Option<Vec3> {
-    room(lot).map(|room| lamp_at(lot, &room))
+    room(lot).map(|room| lamp_at(&lot.building, &room))
 }
 
 /// Una hoja de la puerta del medio de la pulpería, cerrada, en el espacio
@@ -192,9 +213,9 @@ pub(crate) fn leaves(lot: &Lot) -> Option<[Leaf; 2]> {
 
 /// El rectángulo `a` de core (en el suelo del mundo) en el espacio propio del
 /// edificio de `lot`, con su centro en el origen y el frente en `+Z`.
-fn local_rect(lot: &Lot, a: Aabb) -> Rect {
-    let c = lot.building.footprint.center();
-    let turn = yaw(lot.building.front).inverse();
+fn local_rect(building: &Building, a: Aabb) -> Rect {
+    let c = building.footprint.center();
+    let turn = yaw(building.front).inverse();
     let p = turn * world_from_ground(a.min - c, 0.0);
     let q = turn * world_from_ground(a.max - c, 0.0);
     Rect {
@@ -629,6 +650,281 @@ fn bench(shape: &mut Shape, r: Rect, top: f32) {
     );
 }
 
+/// Un catre de madera con su jergón, en `r`, de `top` de alto.
+fn bed(shape: &mut Shape, r: Rect, top: f32) {
+    let frame = ROOM_FLOOR + 0.38;
+    let (x0, x1, z0, z1) = (r.x0 + 0.03, r.x1 - 0.03, r.z0 + 0.03, r.z1 - 0.03);
+    let (a, b) = (frame - 0.06, frame);
+    for (lo, hi) in [
+        (Vec3::new(x0, a, z0), Vec3::new(x1, b, z0 + 0.06)),
+        (Vec3::new(x0, a, z1 - 0.06), Vec3::new(x1, b, z1)),
+        (Vec3::new(x0, a, z0), Vec3::new(x0 + 0.06, b, z1)),
+        (Vec3::new(x1 - 0.06, a, z0), Vec3::new(x1, b, z1)),
+    ] {
+        solid(shape, Surface::Barnwood, lo, hi);
+    }
+    for (x, z) in [(x0 + 0.08, z0 + 0.08), (x1 - 0.08, z1 - 0.08)] {
+        shape.beam(
+            Surface::Barnwood,
+            Vec3::new(x, ROOM_FLOOR, z),
+            Vec3::new(x, frame, z),
+            0.07,
+        );
+    }
+    solid(
+        shape,
+        Surface::Sleeper,
+        Vec3::new(x0 + 0.03, frame, z0 + 0.03),
+        Vec3::new(x1 - 0.03, top, z1 - 0.03),
+    );
+}
+
+/// Una estufa de hierro con su caño, en `r`, de `top` de alto. En una casa
+/// lleva la olla y la pava sobre la plancha.
+fn stove(shape: &mut Shape, r: Rect, top: f32, home: bool) {
+    let (x0, x1, z0, z1) = (r.x0 + 0.04, r.x1 - 0.04, r.z0 + 0.04, r.z1 - 0.04);
+    solid(
+        shape,
+        Surface::Livery(Livery::Black),
+        Vec3::new(x0, ROOM_FLOOR, z0),
+        Vec3::new(x1, ROOM_FLOOR + 0.72, z1),
+    );
+    let plate = ROOM_FLOOR + 0.8;
+    solid(
+        shape,
+        Surface::Livery(Livery::Black),
+        Vec3::new(x0 - 0.04, ROOM_FLOOR + 0.72, z0 - 0.04),
+        Vec3::new(x1 + 0.04, plate, z1 + 0.04),
+    );
+    let (cx, cz) = r.center();
+    shape.beam(
+        Surface::Livery(Livery::Black),
+        Vec3::new(cx, ROOM_FLOOR + 0.78, cz),
+        Vec3::new(cx, top, cz),
+        0.09,
+    );
+    if home {
+        // La olla de hierro, con su tapa, y la pava enlozada, cada una en una
+        // punta de la plancha.
+        let pot = Vec3::new(x0 + 0.18 * (x1 - x0), plate, z1 - 0.18 * (z1 - z0));
+        shape.lathe(
+            Surface::Livery(Livery::Black),
+            Transform::from_translation(pot),
+            &[
+                (0.0, 0.0),
+                (0.1, 0.0),
+                (0.11, 0.03),
+                (0.105, 0.16),
+                (0.0, 0.17),
+            ],
+            14,
+        );
+        shape.lathe(
+            Surface::Livery(Livery::Black),
+            Transform::from_translation(pot + Vec3::Y * 0.16),
+            &[(0.0, 0.0), (0.02, 0.02), (0.09, 0.025), (0.0, 0.06)],
+            14,
+        );
+        let kettle = Vec3::new(x1 - 0.18 * (x1 - x0), plate, z0 + 0.18 * (z1 - z0));
+        shape.lathe(
+            Surface::Painted(Paint::GreyBlue),
+            Transform::from_translation(kettle),
+            &[
+                (0.0, 0.0),
+                (0.085, 0.0),
+                (0.09, 0.05),
+                (0.07, 0.12),
+                (0.0, 0.14),
+            ],
+            14,
+        );
+        shape.beam(
+            Surface::Painted(Paint::GreyBlue),
+            kettle + Vec3::new(0.07, 0.05, 0.0),
+            kettle + Vec3::new(0.15, 0.11, 0.0),
+            0.018,
+        );
+    }
+}
+
+/// Un baúl de madera con tapa, en `r`, de `top` de alto.
+fn trunk(shape: &mut Shape, r: Rect, top: f32) {
+    let (x0, x1, z0, z1) = (r.x0 + 0.02, r.x1 - 0.02, r.z0 + 0.02, r.z1 - 0.02);
+    solid(
+        shape,
+        Surface::Sleeper,
+        Vec3::new(x0, ROOM_FLOOR, z0),
+        Vec3::new(x1, top - 0.06, z1),
+    );
+    solid(
+        shape,
+        Surface::Barnwood,
+        Vec3::new(x0 - 0.02, top - 0.06, z0 - 0.02),
+        Vec3::new(x1 + 0.02, top, z1 + 0.02),
+    );
+    for x in [x0 + 0.12, x1 - 0.12] {
+        shape.beam(
+            Surface::Steel,
+            Vec3::new(x, top - 0.04, z0 - 0.03),
+            Vec3::new(x, top - 0.04, z1 + 0.03),
+            0.025,
+        );
+    }
+}
+
+/// Una alacena de dos puertas contra su pared, de `top` de alto: el cuerpo de
+/// tablas, el zócalo, la cornisa y las puertas con sus travesaños y
+/// tiradores.
+fn cupboard(shape: &mut Shape, wall: almacen::Against, top: f32, _variant: u32) {
+    let (len, depth) = (wall.len(), wall.depth());
+    let height = top - ROOM_FLOOR;
+    wall.solid(
+        shape,
+        Surface::Sleeper,
+        (0.03, len - 0.03),
+        (0.0, depth - 0.03),
+        (0.06, height - 0.1),
+    );
+    wall.solid(
+        shape,
+        Surface::Barnwood,
+        (0.0, len),
+        (0.0, depth),
+        (0.0, 0.09),
+    );
+    wall.solid(
+        shape,
+        Surface::Barnwood,
+        (0.0, len),
+        (0.0, depth + 0.03),
+        (height - 0.09, height),
+    );
+    // Las dos puertas, con su parteluz, un travesaño y su tirador.
+    let mid = len / 2.0;
+    let (d0, d1) = (depth - 0.06, depth - 0.04);
+    for (a, b) in [(0.06, mid - 0.03), (mid + 0.03, len - 0.06)] {
+        wall.solid(
+            shape,
+            Surface::Door,
+            (a, b),
+            (d0, d1),
+            (0.12, height - 0.16),
+        );
+        wall.solid(
+            shape,
+            Surface::Barnwood,
+            (a, b),
+            (d0 - 0.01, d1 + 0.005),
+            (height * 0.52, height * 0.52 + 0.04),
+        );
+        let knob = if b < mid { b - 0.07 } else { a + 0.07 };
+        wall.solid(
+            shape,
+            Surface::Steel,
+            (knob, knob + 0.03),
+            (d1, d1 + 0.025),
+            (height * 0.55, height * 0.55 + 0.04),
+        );
+    }
+}
+
+/// Un perchero contra su pared, de `top` de alto: la tabla con sus ganchos, el
+/// poncho colgado de uno y el sombrero del otro.
+fn pegs(shape: &mut Shape, wall: almacen::Against, top: f32) {
+    let (len, _depth) = (wall.len(), wall.depth());
+    let height = top - ROOM_FLOOR;
+    let rail = height - 0.35;
+    wall.solid(
+        shape,
+        Surface::Barnwood,
+        (0.02, len - 0.02),
+        (0.0, 0.05),
+        (rail - 0.1, rail + 0.1),
+    );
+    let n = ((len - 0.12) / 0.19).floor().max(1.0) as usize;
+    for k in 0..n {
+        let s = if n == 1 {
+            len / 2.0
+        } else {
+            0.08 + (len - 0.16) * k as f32 / (n - 1) as f32
+        };
+        wall.beam(shape, WOOD, (s, 0.05, rail), (s, 0.17, rail - 0.03), 0.03);
+    }
+    // El poncho, con su ruedo, y el sombrero de ala ancha.
+    let (a, b) = (0.16, len * 0.42);
+    wall.solid(
+        shape,
+        Surface::Painted(Paint::Terracotta),
+        (a, b),
+        (0.07, 0.12),
+        (rail - 0.72, rail - 0.02),
+    );
+    wall.solid(
+        shape,
+        Surface::Painted(Paint::Terracotta),
+        (a, b),
+        (0.1, 0.16),
+        (rail - 0.72, rail - 0.66),
+    );
+    let hat = wall.at(len * 0.76, 0.16, rail - 0.12);
+    shape.lathe(
+        Surface::Barnwood,
+        Transform::from_translation(hat),
+        &[
+            (0.0, 0.0),
+            (0.19, 0.0),
+            (0.17, 0.03),
+            (0.12, 0.05),
+            (0.12, 0.17),
+            (0.0, 0.18),
+        ],
+        18,
+    );
+}
+
+/// Un banquito de cuatro patas sobre `r`, de `top` de alto.
+fn stool(shape: &mut Shape, r: Rect, top: f32) {
+    let thick = 0.04;
+    board(shape, Surface::Barnwood, r, top, thick);
+    let seat = top - thick;
+    let inset = 0.04;
+    let (x0, x1, z0, z1) = (r.x0 + inset, r.x1 - inset, r.z0 + inset, r.z1 - inset);
+    for (x, z) in [(x0, z0), (x1, z0), (x0, z1), (x1, z1)] {
+        shape.beam(
+            Surface::Barnwood,
+            Vec3::new(x, ROOM_FLOOR, z),
+            Vec3::new(x, seat, z),
+            0.035,
+        );
+    }
+    for y in [ROOM_FLOOR + 0.12, seat - 0.1] {
+        shape.beam(
+            Surface::Barnwood,
+            Vec3::new(x0, y, z0),
+            Vec3::new(x1, y, z0),
+            0.022,
+        );
+        shape.beam(
+            Surface::Barnwood,
+            Vec3::new(x0, y, z1),
+            Vec3::new(x1, y, z1),
+            0.022,
+        );
+        shape.beam(
+            Surface::Barnwood,
+            Vec3::new(x0, y, z0),
+            Vec3::new(x0, y, z1),
+            0.022,
+        );
+        shape.beam(
+            Surface::Barnwood,
+            Vec3::new(x1, y, z0),
+            Vec3::new(x1, y, z1),
+            0.022,
+        );
+    }
+}
+
 /// Cuánto baja la mecha del farol desde el cielorraso, en metros.
 const LAMP_DROP: f32 = 1.4;
 
@@ -801,6 +1097,57 @@ fn table_things(shape: &mut Shape, r: Rect, top: f32, index: usize, cards: Optio
     } else {
         gin_bottle(shape, along(0.05, 0.0));
     }
+}
+
+/// Lo que hay sobre la mesa de una casa, sobre `r` y de `top` de alto: una
+/// vela encendida en el medio, dos platos de loza y una taza de hierro
+/// enlozado.
+fn home_table_things(shape: &mut Shape, r: Rect, top: f32) {
+    let (x, z) = r.center();
+    let at = |dx: f32, dz: f32| Vec3::new(x + dx, top, z + dz);
+    // La vela: el cabo de cera, la mecha y la llama.
+    let candle = at(0.0, 0.0);
+    shape.lathe(
+        Surface::Whitewash,
+        Transform::from_translation(candle),
+        &[(0.0, 0.0), (0.035, 0.0), (0.032, 0.16), (0.0, 0.17)],
+        12,
+    );
+    shape.lathe(
+        Surface::Livery(Livery::BufferRed),
+        Transform::from_translation(candle + Vec3::Y * 0.16),
+        &[(0.0, 0.0), (0.014, 0.01), (0.0, 0.06)],
+        10,
+    );
+    // Los platos, a cada lado.
+    for dx in [-0.28, 0.28] {
+        shape.lathe(
+            Surface::Painted(Paint::LimeWhite),
+            Transform::from_translation(at(dx, 0.16)),
+            &[(0.0, 0.0), (0.09, 0.0), (0.11, 0.012), (0.0, 0.016)],
+            16,
+        );
+    }
+    // La taza, con su manija.
+    let mug = at(0.24, -0.2);
+    shape.lathe(
+        Surface::Painted(Paint::GreyBlue),
+        Transform::from_translation(mug),
+        &[
+            (0.0, 0.0),
+            (0.045, 0.0),
+            (0.05, 0.02),
+            (0.05, 0.1),
+            (0.045, 0.105),
+        ],
+        12,
+    );
+    shape.beam(
+        Surface::Painted(Paint::GreyBlue),
+        mug + Vec3::new(0.05, 0.03, 0.0),
+        mug + Vec3::new(0.065, 0.08, 0.0),
+        0.015,
+    );
 }
 
 /// Un vaso de vidrio grueso, sin tapa, parado en `at`.

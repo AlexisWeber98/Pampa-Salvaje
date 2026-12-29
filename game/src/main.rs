@@ -34,7 +34,8 @@ mod wallet;
 use bevy::prelude::*;
 use pampa_content::{SLOTS_FILE, TOWNS_FILE, asset_path, load_model_slots};
 use pampa_core::{
-    FaunaSite, FenceLayout, FloraSite, SettlementKind, SettlementLayout, StreetLamps, World,
+    FaunaSite, FenceLayout, FlatArea, FloraSite, HouseStyle, SettlementKind, SettlementLayout,
+    SpecialSettlement, StreetLamps, Terrain, Vec2, World, WorldConfig,
 };
 use pampa_render::{
     AssetRoot, AtmospherePlugin, CharacterVisualPlugin, FadePlugin, FencePlugin, FloraPlugin,
@@ -85,6 +86,10 @@ fn model_slots(path: &std::path::Path) -> (pampa_render::ModelSlots, Option<Stri
 /// Los pueblos que reciben cada uno una estancia cerca (usuario, 2026-10-22),
 /// por nombre en `assets/world/towns.ron`.
 const RANCH_TOWNS: [&str; 2] = ["Eduardo Castex", "General Pico"];
+
+/// El pueblo junto al que vive Evaristo: su rancho se coloca como una chacra
+/// forzada, con la casa principal de adobe y recorrible por dentro.
+const EVARISTO_TOWN: &str = "Monte Nievas";
 
 /// El mundo lógico y todo lo que se coloca sobre él antes de que arranque la
 /// app: los caminos, los alambrados, los asentamientos rurales y la flora, con
@@ -150,12 +155,28 @@ fn lay_out(loaded: &towns::LoadedWorld) -> Laid {
             found
         })
         .collect();
-    let settlements = SettlementLayout::build_with_ranches(
+    let special = loaded
+        .towns
+        .iter()
+        .position(|t| t.name == EVARISTO_TOWN)
+        .map(|town| SpecialSettlement {
+            town,
+            kind: SettlementKind::Farm,
+            house: HouseStyle::AdobeThatch,
+            walks_in: true,
+        });
+    if special.is_none() {
+        warnings.push(format!(
+            "settlements: no town {EVARISTO_TOWN} for Evaristo's farm"
+        ));
+    }
+    let settlements = SettlementLayout::build_with_special(
         &world.terrain,
         &loaded.towns,
         &loaded.line,
         &fences,
         &ranch_towns,
+        special,
     );
     warnings.extend(settlements.unplaced_ranches.iter().map(|&t| {
         format!(
@@ -163,6 +184,12 @@ fn lay_out(loaded: &towns::LoadedWorld) -> Laid {
             loaded.towns[t].name
         )
     }));
+    if let Some(town) = settlements.unplaced_special {
+        warnings.push(format!(
+            "settlements: no field near {} holds Evaristo's farm",
+            loaded.towns[town].name
+        ));
+    }
     let obstacles = world.settle(&settlements);
     let settled = started.elapsed();
     let kinds = [
@@ -213,6 +240,12 @@ fn lay_out(loaded: &towns::LoadedWorld) -> Laid {
         fauna.all_horses().count(),
         started.elapsed(),
     );
+    // El piso de una casa recorrible es plano, pero el terreno ondulado puede
+    // subir por encima de él en la parte de atrás: en el rancho de Evaristo, la
+    // loma asomaba entre las tablas junto a la cama. Se nivela la huella de
+    // cada casa recorrible, con la celda de la malla de margen para que sus
+    // vértices también queden planos, y una franja de transición alrededor.
+    level_walk_in_houses(&mut world.terrain, world.config, &settlements);
     Laid {
         world,
         fences,
@@ -230,6 +263,38 @@ fn lay_out(loaded: &towns::LoadedWorld) -> Laid {
             warnings,
         },
     }
+}
+
+/// Nivela el terreno bajo cada casa recorrible `settlements` a la altura de su
+/// centro. El piso de tablones de una casa es plano; sin esto, una loma dentro
+/// de su huella puede asomar entre las tablas. El núcleo plano se extiende una
+/// celda de la malla más allá de la huella, para que los vértices que tocan sus
+/// triángulos también estén nivelados.
+fn level_walk_in_houses(
+    terrain: &mut Terrain,
+    config: WorldConfig,
+    settlements: &SettlementLayout,
+) {
+    let cell = config.chunk_size / WorldConfig::GROUND_RESOLUTION as f32;
+    let mut leveled = terrain.clone();
+    for structure in settlements
+        .settlements
+        .iter()
+        .flat_map(|settlement| &settlement.structures)
+        .filter(|structure| structure.walks_in)
+    {
+        let fp = structure.footprint;
+        let center = fp.center();
+        let size = fp.size();
+        let margin = cell + 1.0;
+        leveled = leveled.with_flat_area(FlatArea {
+            center,
+            half_extents: Vec2::new(size.x * 0.5 + margin, size.y * 0.5 + margin),
+            falloff: cell * 1.5,
+            height: terrain.height(center.x, center.y),
+        });
+    }
+    *terrain = leveled;
 }
 
 fn main() {
@@ -486,10 +551,55 @@ mod tests {
     }
 
     #[test]
+    fn evaristos_house_floor_sits_on_level_ground() {
+        let laid = shipped_world::laid();
+        let settlements = &laid.settlements;
+        let evaristo = settlements
+            .special
+            .expect("Evaristo's farm is placed near Monte Nievas");
+        let house = settlements.settlements[evaristo]
+            .structures
+            .iter()
+            .find(|st| st.walks_in)
+            .expect("the farm has a house to walk in");
+        let fp = house.footprint;
+        let corners = [
+            fp.center(),
+            fp.min,
+            fp.max,
+            Vec2::new(fp.min.x, fp.max.y),
+            Vec2::new(fp.max.x, fp.min.y),
+        ];
+        let heights: Vec<f32> = corners
+            .iter()
+            .map(|&p| laid.world.bare_ground_height(p))
+            .collect();
+        let lo = heights.iter().copied().fold(f32::INFINITY, f32::min);
+        let hi = heights.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+        assert!(
+            hi - lo < 0.02,
+            "the ground under the house is not level: {heights:?}"
+        );
+    }
+
+    #[test]
     fn the_shipped_world_is_settled_solid_and_seen_round_with_a_few_wrecks_off_its_roads() {
         let laid = shipped_world::laid();
         let settlements = &laid.settlements;
         assert!(!settlements.settlements.is_empty());
+        let evaristo = settlements
+            .special
+            .expect("Evaristo's farm is placed near Monte Nievas");
+        let house = settlements.settlements[evaristo]
+            .structures
+            .iter()
+            .find(|st| matches!(st.kind, pampa_core::StructureKind::MainHouse(_)))
+            .expect("the farm has a main house");
+        assert!(house.walks_in);
+        assert_eq!(
+            house.kind,
+            pampa_core::StructureKind::MainHouse(pampa_core::HouseStyle::AdobeThatch)
+        );
         assert!(laid.report.kinds.iter().sum::<usize>() == settlements.settlements.len());
         // Cada edificio, objeto, travesaño y tronco es un obstáculo del mundo.
         assert_eq!(laid.report.obstacles, settlements.obstacles().count());
@@ -522,15 +632,35 @@ mod tests {
             .filter(|s| s.kind.is_house() || s.kind == pampa_core::StructureKind::Barn)
             .collect();
         assert!(!buildings.is_empty());
-        assert_eq!(occluders.0.len(), buildings.len());
+        let expected: usize = buildings
+            .iter()
+            .map(|b| b.room().map_or(1, |room| room.walls.len() + 1))
+            .sum();
+        assert_eq!(occluders.0.len(), expected);
         for b in buildings {
-            assert!(
-                occluders
-                    .0
-                    .iter()
-                    .any(|o| o.footprint == b.footprint && o.top > o.bottom + b.height),
-                "{b:?}"
-            );
+            if let Some(room) = b.room() {
+                for wall in &room.walls {
+                    assert!(
+                        occluders.0.iter().any(|o| o.footprint == *wall),
+                        "{b:?}: {wall:?}"
+                    );
+                }
+                assert!(
+                    occluders
+                        .0
+                        .iter()
+                        .any(|o| o.footprint == b.footprint && o.bottom > o.top - 4.0),
+                    "{b:?}"
+                );
+            } else {
+                assert!(
+                    occluders
+                        .0
+                        .iter()
+                        .any(|o| o.footprint == b.footprint && o.top > o.bottom + b.height),
+                    "{b:?}"
+                );
+            }
         }
         assert!(!laid.fences.gates.is_empty());
         // Algunos restos abandonados yacen en los patios y en las banquinas,

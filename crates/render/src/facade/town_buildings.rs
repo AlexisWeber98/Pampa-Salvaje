@@ -105,6 +105,7 @@ impl Lot {
             height: self.building.height,
             front: self.building.front,
             variant: self.variant,
+            walks_in: false,
         }
     }
 }
@@ -1367,7 +1368,7 @@ mod civic;
 mod pulperia;
 
 pub use civic::{BANK_FRIEZE, TOWN_HALL_ATTIC};
-pub(crate) use pulperia::{Hinge, interior, lamp_chimney, lamp_flame, leaves};
+pub(crate) use pulperia::{Hinge, furnished, interior, lamp_chimney, lamp_flame, leaves};
 
 #[cfg(test)]
 mod tests;
