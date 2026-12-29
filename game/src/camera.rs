@@ -38,11 +38,16 @@
 //! ([`free_cam`]): mientras vuela, ni la órbita, ni la primera persona, ni la
 //! cabeza del jugador la mueven.
 
+use bevy::camera::Hdr;
 use bevy::camera::visibility::VisibilitySystems;
 use bevy::input::InputSystems;
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::light::SimulationLightSystems;
+use bevy::pbr::{ScreenSpaceAmbientOcclusion, ScreenSpaceAmbientOcclusionQualityLevel};
+use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
+use bevy::render::view::Msaa;
+use bevy::render::view::{ColorGrading, ColorGradingGlobal, ColorGradingSection};
 use bevy::transform::TransformSystems;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 use pampa_core::{
@@ -818,10 +823,43 @@ fn spawn_camera(mut commands: Commands) {
     commands.spawn((
         Name::new("Follow camera"),
         Camera3d::default(),
+        Msaa::Off,
         Transform::from_xyz(0.0, 4.0, 9.0).looking_at(Vec3::Y, Vec3::Y),
         FollowCamera::default(),
         CameraRig::default(),
         CameraReach::default(),
+        Hdr,
+        Bloom {
+            intensity: 0.08,
+            ..Bloom::NATURAL
+        },
+        ColorGrading {
+            global: ColorGradingGlobal {
+                temperature: 0.05,
+                tint: -0.01,
+                ..default()
+            },
+            shadows: ColorGradingSection {
+                saturation: 0.96,
+                contrast: 1.03,
+                ..default()
+            },
+            midtones: ColorGradingSection {
+                saturation: 1.05,
+                contrast: 1.04,
+                ..default()
+            },
+            highlights: ColorGradingSection {
+                saturation: 1.02,
+                contrast: 1.02,
+                gamma: 0.98,
+                ..default()
+            },
+        },
+        ScreenSpaceAmbientOcclusion {
+            quality_level: ScreenSpaceAmbientOcclusionQualityLevel::Low,
+            ..default()
+        },
         // También la cabeza propia del jugador, hasta que la primera persona la
         // descarta.
         world_layers(),
